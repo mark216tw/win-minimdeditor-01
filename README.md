@@ -29,7 +29,7 @@ Windows 10／11 的 Markdown 桌面編輯器。介面使用 WinUI 3，編輯器�
 - 編輯後復原（Undo）回上次儲存的內容時，頁籤上的未儲存標記會自動消失。
 - 最近開啟檔案清單（MRU），可從子選單釘選／移除目前檔案與清除清單。
 - 外部檔案變更偵測：開啟期間顯示提示並可重新載入；檔案被刪除或移動時改為提供關閉文件；啟動時若草稿與磁碟版本衝突，提供保留草稿／載入磁碟版本／並排比較；儲存前再次偵測外部變更並提示覆蓋或另存。
-- 匯出 PDF（A4）、Word（.docx）與單一 HTML（跟隨匯出當下的 App 主題）。
+- 匯出 PDF（A4）、Word（.docx）與單一 HTML；PDF／HTML 固定使用淺色中性樣式，不隨 App 顯示模式或主題改變。
 - 整篇翻譯：透過 OpenAI 相容的 Chat Completions API 翻譯目前文件，完成後另開譯文分頁；只翻自然語言文字，保留 Markdown 結構、程式碼與連結。API Key 儲存在 Windows 認證管理員。
 - 提供 `mdeditor-cli.exe` 命令列匯出 Word／HTML／PDF。
 - 預覽支援 KaTeX 數學公式（`$...$`、`$$...$$`）與 Mermaid 流程圖／時序圖／類別圖等圖表，完全離線渲染。
@@ -69,13 +69,13 @@ Windows 10／11 的 Markdown 桌面編輯器。介面使用 WinUI 3，編輯器�
 
 ```powershell
 mdeditor-cli.exe export docx note.md
-mdeditor-cli.exe export html note.md -o out\note.html --theme dark
+mdeditor-cli.exe export html note.md -o out\note.html
 mdeditor-cli.exe export pdf  note.md -o out\note.pdf --force
 ```
 
 - 未指定 `-o` 時，輸出到輸入檔旁，使用相同主檔名。
 - 預設不覆寫既有檔案；需要覆寫時加上 `--force`。
-- `--theme` 僅適用 HTML／PDF；未指定時使用 App 目前主題。
+- HTML／PDF 一律使用固定淺色中性樣式，不隨 App 顯示模式或主題改變。
 - Word 匯出不需要 WebView2；HTML／PDF 需要 `MdEditor.exe` 與 `mdeditor-cli.exe` 位在同一資料夾，且已安裝 WebView2 Runtime。
 - `mdeditor-cli.exe help` 可查看完整用法與結束代碼。
 

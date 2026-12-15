@@ -24,12 +24,11 @@ public sealed class AutomationExportArgumentsTests
     public void Parse_HtmlRequest()
     {
         var request = AutomationExportArguments.Parse(
-            ["--automation-export", "html", "--input", "note.md", "--output", "out.html", "--theme", "dark"]);
+            ["--automation-export", "html", "--input", "note.md", "--output", "out.html"]);
 
         Assert.Equal(AutomationExportFormat.Html, request.Format);
         Assert.Equal("note.md", request.InputPath);
         Assert.Equal("out.html", request.OutputPath);
-        Assert.Equal("dark", request.Theme);
         Assert.False(request.Force);
     }
 
@@ -69,6 +68,16 @@ public sealed class AutomationExportArgumentsTests
         var exception = Assert.Throws<FormatException>(() =>
             AutomationExportArguments.Parse(
                 ["--automation-export", "html", "--input", "note.md", "--output", "out.html", "--unknown"]));
+
+        Assert.Contains("未知", exception.Message);
+    }
+
+    [Fact]
+    public void Parse_RejectsRemovedThemeOption()
+    {
+        var exception = Assert.Throws<FormatException>(() =>
+            AutomationExportArguments.Parse(
+                ["--automation-export", "html", "--input", "note.md", "--output", "out.html", "--theme", "dark"]));
 
         Assert.Contains("未知", exception.Message);
     }

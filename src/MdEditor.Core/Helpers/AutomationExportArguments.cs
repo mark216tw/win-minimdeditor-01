@@ -16,7 +16,6 @@ public static class AutomationExportArguments
         string? format = null;
         string? inputPath = null;
         string? outputPath = null;
-        string? theme = null;
         var force = false;
 
         for (var index = 0; index < args.Count; index++)
@@ -38,12 +37,6 @@ public static class AutomationExportArguments
             if (TryReadOption(args, ref index, "--output", out var outputValue))
             {
                 outputPath = outputValue;
-                continue;
-            }
-
-            if (TryReadOption(args, ref index, "--theme", out var themeValue))
-            {
-                theme = themeValue;
                 continue;
             }
 
@@ -74,7 +67,7 @@ public static class AutomationExportArguments
             throw new FormatException("缺少 --output 參數。");
         }
 
-        return new AutomationExportRequest(parsedFormat, inputPath, outputPath, theme, force);
+        return new AutomationExportRequest(parsedFormat, inputPath, outputPath, force);
     }
 
     private static bool TryReadOption(

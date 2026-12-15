@@ -30,7 +30,6 @@ public static class CliExportArguments
 
         string? inputPath = null;
         string? outputPath = null;
-        string? theme = null;
         var force = false;
         var quiet = false;
         var positionalOnly = false;
@@ -56,18 +55,6 @@ public static class CliExportArguments
                     }
 
                     outputPath = output;
-                    continue;
-                }
-
-                if (!positionalOnly && TryReadOptionValue(args, ref index, "--theme", null, out var themeValue))
-                {
-                    if (string.IsNullOrWhiteSpace(themeValue))
-                    {
-                        error = "--theme 不可為空。";
-                        return false;
-                    }
-
-                    theme = themeValue;
                     continue;
                 }
 
@@ -112,13 +99,7 @@ public static class CliExportArguments
             return false;
         }
 
-        if (format == CliExportFormat.Docx && theme is not null)
-        {
-            error = "docx 匯出不支援 --theme。";
-            return false;
-        }
-
-        options = new CliExportOptions(format, inputPath, outputPath, theme, force, quiet);
+        options = new CliExportOptions(format, inputPath, outputPath, force, quiet);
         return true;
     }
 

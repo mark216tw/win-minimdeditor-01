@@ -77,6 +77,7 @@ public sealed partial class MainWindow : Window
         ViewModel.RecentFiles.CollectionChanged += OnRecentFilesChanged;
         ExternalChangeBar.Closed += (_, _) => ViewModel.IsExternalChangeVisible = false;
         ErrorBar.Closed += (_, _) => ViewModel.IsErrorVisible = false;
+        ExportBar.Closed += (_, _) => ViewModel.IsExportSuccessVisible = false;
         AppWindow.Closing += OnAppWindowClosing;
         AppWindow.Changed += OnAppWindowChanged;
         _uiSettings.ColorValuesChanged += OnSystemColorValuesChanged;

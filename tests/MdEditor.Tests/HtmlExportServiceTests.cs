@@ -6,7 +6,7 @@ namespace VibeCode.MdEditor.Tests;
 public sealed class HtmlExportServiceTests
 {
     [Fact]
-    public async Task Export_WrapsHtmlWithThemeAndKatexCdn()
+    public async Task Export_WrapsHtmlNeutrallyWithKatexCdn()
     {
         using var temp = new TempDirectory();
         var assets = await CreateAssetsAsync(temp);
@@ -16,61 +16,20 @@ public sealed class HtmlExportServiceTests
         await service.ExportAsync(
             "<p>Hello</p>",
             "我的文件 <x>",
-            "dark",
             temp.DirectoryPath,
             output);
 
         var html = await File.ReadAllTextAsync(output);
 
-        Assert.Contains("data-theme=\"dark\"", html);
+        Assert.DoesNotContain("data-theme", html);
         Assert.Contains("<title>我的文件 &lt;x&gt;</title>", html);
         Assert.Contains("default-src 'none'", html);
-        Assert.Contains(".hljs{color:#fff}", html);
+        Assert.Contains(".hljs{color:#000}", html);
+        Assert.DoesNotContain(".hljs{color:#fff}", html);
         Assert.Contains(
             "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/fonts/KaTeX_Main-Regular.woff2",
             html);
         Assert.Contains("<p>Hello</p>", html);
-    }
-
-    [Fact]
-    public async Task Export_UsesLightHighlightForLightTheme()
-    {
-        using var temp = new TempDirectory();
-        var assets = await CreateAssetsAsync(temp);
-        var output = temp.Combine("light.html");
-
-        var service = new HtmlExportService(assets);
-        await service.ExportAsync("<p>Hello</p>", "Light", "light", temp.DirectoryPath, output);
-
-        var html = await File.ReadAllTextAsync(output);
-
-        Assert.Contains("data-theme=\"light\"", html);
-        Assert.Contains(".hljs{color:#000}", html);
-        Assert.DoesNotContain(".hljs{color:#fff}", html);
-    }
-
-    [Theory]
-    [InlineData("sepia-light", false)]
-    [InlineData("sepia-dark", true)]
-    [InlineData("forest-light", false)]
-    [InlineData("forest-dark", true)]
-    [InlineData("nord-light", false)]
-    [InlineData("nord-dark", true)]
-    [InlineData("rose-light", false)]
-    [InlineData("rose-dark", true)]
-    public async Task Export_SupportsLightAndDarkThemeColorVariants(string webTheme, bool expectDarkHighlight)
-    {
-        using var temp = new TempDirectory();
-        var assets = await CreateAssetsAsync(temp);
-        var output = temp.Combine($"{webTheme}.html");
-
-        var service = new HtmlExportService(assets);
-        await service.ExportAsync("<p>Hello</p>", "Theme", webTheme, temp.DirectoryPath, output);
-
-        var html = await File.ReadAllTextAsync(output);
-
-        Assert.Contains($"data-theme=\"{webTheme}\"", html);
-        Assert.Contains(expectDarkHighlight ? ".hljs{color:#fff}" : ".hljs{color:#000}", html);
     }
 
     [Fact]
@@ -94,7 +53,7 @@ public sealed class HtmlExportServiceTests
 
         var output = temp.Combine("images.html");
         var service = new HtmlExportService(assets);
-        await service.ExportAsync(content, "Images", "light", documentDirectory, output);
+        await service.ExportAsync(content, "Images", documentDirectory, output);
 
         var html = await File.ReadAllTextAsync(output);
 

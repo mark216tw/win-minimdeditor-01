@@ -106,6 +106,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <MenuBar
@@ -514,7 +515,8 @@
                 <DataTemplate x:DataType="models:DocumentViewModel">
                     <Grid
                         PointerPressed="Tab_PointerPressed"
-                        Tag="{x:Bind Id}">
+                        Tag="{x:Bind Id}"
+                        ToolTipService.ToolTip="{x:Bind FilePath, Mode=OneWay}">
                         <Border
                             Background="{ThemeResource LayerFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -841,8 +843,37 @@
         </Grid>
 
         <InfoBar
-            x:Name="ExternalChangeBar"
+            x:Name="ExportBar"
             Grid.Row="5"
+            MaxWidth="640"
+            Margin="8,0,8,4"
+            HorizontalAlignment="Center"
+            AutomationProperties.Name="ExportBar"
+            IsClosable="True"
+            IsOpen="{x:Bind ViewModel.IsExportSuccessVisible, Mode=OneWay}"
+            Message="{x:Bind ViewModel.ExportSuccessMessage, Mode=OneWay}"
+            Severity="Success"
+            Title="匯出完成">
+            <InfoBar.Content>
+                <StackPanel
+                    Padding="0,4,0,0"
+                    Orientation="Horizontal"
+                    Spacing="12">
+                    <HyperlinkButton
+                        AutomationProperties.Name="開啟匯出的檔案"
+                        Command="{x:Bind ViewModel.OpenExportedFileCommand}"
+                        Content="開啟檔案" />
+                    <HyperlinkButton
+                        AutomationProperties.Name="在檔案總管中顯示匯出的檔案"
+                        Command="{x:Bind ViewModel.RevealExportedFileCommand}"
+                        Content="在資料夾中顯示" />
+                </StackPanel>
+            </InfoBar.Content>
+        </InfoBar>
+
+        <InfoBar
+            x:Name="ExternalChangeBar"
+            Grid.Row="6"
             Margin="8,0,8,4"
             AutomationProperties.Name="ExternalChangeBar"
             IsClosable="True"
@@ -861,7 +892,7 @@
 
         <InfoBar
             x:Name="ErrorBar"
-            Grid.Row="6"
+            Grid.Row="7"
             Margin="8,0,8,4"
             AutomationProperties.Name="ErrorBar"
             IsClosable="True"
@@ -871,7 +902,7 @@
             Title="發生錯誤" />
 
         <Border
-            Grid.Row="7"
+            Grid.Row="8"
             Background="{ThemeResource LayerFillColorDefaultBrush}"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,0">

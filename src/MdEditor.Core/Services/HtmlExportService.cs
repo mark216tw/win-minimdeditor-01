@@ -10,7 +10,6 @@ public interface IHtmlExportService
     Task ExportAsync(
         string contentHtml,
         string title,
-        string theme,
         string? documentDirectory,
         string outputPath,
         CancellationToken cancellationToken = default);
@@ -24,38 +23,6 @@ public sealed partial class HtmlExportService : IHtmlExportService
     private const long MaxEmbeddedImageBytes = 10 * 1024 * 1024;
     private const long MaxTotalEmbeddedImageBytes = 40 * 1024 * 1024;
 
-    private static readonly HashSet<string> KnownThemes = new(StringComparer.Ordinal)
-    {
-        "light",
-        "dark",
-        "sepia-light",
-        "sepia-dark",
-        "morning-light",
-        "morning-dark",
-        "lavender-light",
-        "lavender-dark",
-        "forest-light",
-        "forest-dark",
-        "nord-light",
-        "nord-dark",
-        "rose-light",
-        "rose-dark",
-    };
-
-    private static readonly HashSet<string> DarkThemes = new(StringComparer.Ordinal)
-    {
-        "dark",
-        "sepia-dark",
-        "morning-dark",
-        "lavender-dark",
-        "forest-dark",
-        "nord-dark",
-        "rose-dark",
-    };
-
-    public static IReadOnlyList<string> SupportedThemes { get; } =
-        KnownThemes.OrderBy(theme => theme, StringComparer.Ordinal).ToArray();
-
     private readonly string _assetDirectory;
 
     public HtmlExportService()
@@ -68,16 +35,9 @@ public sealed partial class HtmlExportService : IHtmlExportService
         _assetDirectory = assetDirectory;
     }
 
-    public static bool IsSupportedTheme(string? theme)
-    {
-        var normalized = theme?.Trim().ToLowerInvariant();
-        return normalized is not null && KnownThemes.Contains(normalized);
-    }
-
     public async Task ExportAsync(
         string contentHtml,
         string title,
-        string theme,
         string? documentDirectory,
         string outputPath,
         CancellationToken cancellationToken = default)
@@ -91,19 +51,15 @@ public sealed partial class HtmlExportService : IHtmlExportService
 
         Directory.CreateDirectory(directory);
 
-        var normalizedTheme = NormalizeTheme(theme);
         var previewCss = await ReadAssetTextAsync("preview.css", cancellationToken).ConfigureAwait(false);
-        var highlightCss = await ReadAssetTextAsync(
-                IsDarkTheme(normalizedTheme) ? "github-dark.min.css" : "github.min.css",
-                cancellationToken)
-            .ConfigureAwait(false);
+        var highlightCss = await ReadAssetTextAsync("github.min.css", cancellationToken).ConfigureAwait(false);
         var katexCss = await ReadAssetTextAsync("katex.min.css", cancellationToken).ConfigureAwait(false);
         var katexVersion = await ReadKatexVersionAsync(cancellationToken).ConfigureAwait(false);
         katexCss = RewriteKatexFontUrls(katexCss, katexVersion);
 
         var processedHtml = await RewriteImagesAsync(contentHtml ?? string.Empty, documentDirectory, cancellationToken)
             .ConfigureAwait(false);
-        var html = BuildDocument(processedHtml, title, normalizedTheme, previewCss, highlightCss, katexCss);
+        var html = BuildDocument(processedHtml, title, previewCss, highlightCss, katexCss);
 
         await File.WriteAllTextAsync(
                 fullPath,
@@ -142,7 +98,6 @@ public sealed partial class HtmlExportService : IHtmlExportService
     private static string BuildDocument(
         string contentHtml,
         string title,
-        string theme,
         string previewCss,
         string highlightCss,
         string katexCss)
@@ -151,7 +106,7 @@ public sealed partial class HtmlExportService : IHtmlExportService
         var builder = new StringBuilder(contentHtml.Length + previewCss.Length + highlightCss.Length + katexCss.Length + 1024);
 
         builder.AppendLine("<!doctype html>");
-        builder.AppendLine($"<html lang=\"zh-Hant\" data-theme=\"{theme}\">");
+        builder.AppendLine("<html lang=\"zh-Hant\">");
         builder.AppendLine("<head>");
         builder.AppendLine("  <meta charset=\"utf-8\">");
         builder.AppendLine("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
@@ -325,17 +280,6 @@ public sealed partial class HtmlExportService : IHtmlExportService
             var fileName = match.Groups["file"].Value;
             return $"url({KatexCdnBase}{version}/dist/fonts/{fileName})";
         });
-    }
-
-    private static string NormalizeTheme(string? theme)
-    {
-        var normalized = theme?.Trim().ToLowerInvariant();
-        return normalized is not null && KnownThemes.Contains(normalized) ? normalized : "light";
-    }
-
-    private static bool IsDarkTheme(string theme)
-    {
-        return DarkThemes.Contains(theme);
     }
 
     private static bool IsSafeVersion(string version)

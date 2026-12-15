@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,7 @@ using VibeCode.MdEditor.Core.Services;
 using VibeCode.MdEditor.Models;
 using VibeCode.MdEditor.Services;
 using VibeCode.MdEditor.Views;
+using Windows.Storage;
 using Windows.System;
 using Windows.UI.ViewManagement;
 
@@ -19,6 +21,8 @@ namespace VibeCode.MdEditor.ViewModels;
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private const int MaxClosedDocuments = 10;
+    private const int ExportBannerAutoHideMilliseconds = 6000;
+    private const string NeutralExportTheme = "light";
 
     private readonly IFileService _fileService;
     private readonly IMarkdownRenderer _markdownRenderer;
@@ -50,12 +54,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _fontSizeSaveCancellation;
     private CancellationTokenSource? _translationCancellation;
     private CancellationTokenSource? _searchCancellation;
+    private CancellationTokenSource? _exportBannerCancellation;
     private Task? _sessionRestoreTask;
     private TaskCompletionSource? _sessionRestoreCompletion;
     private long _previewRenderGeneration;
     private string? _lastPreviewDocumentId;
     private string? _lastPreviewText;
     private string? _lastPreviewDirectory;
+    private string? _lastExportPath;
     private bool _isLoadingDocument;
     private bool _isRestoringSession;
     private bool _isClosing;
@@ -206,6 +212,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial string ErrorMessage { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsExportSuccessVisible { get; set; }
+
+    [ObservableProperty]
+    public partial string ExportSuccessMessage { get; set; }
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
@@ -1072,10 +1084,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _isExportingPdf = true;
+        IsExportSuccessVisible = false;
         SetBusy(true, "正在匯出 PDF...");
 
         var previousViewMode = ViewMode;
         var switchedViewMode = false;
+        var themeOverridden = false;
 
         try
         {
@@ -1095,9 +1109,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             await _preview.InitializeAsync();
-            await RenderPreviewNowAsync(document, force: true);
+            _previewCancellation?.Cancel();
+
+            themeOverridden = true;
+            var rendered = await RenderPreviewNowAsync(
+                document,
+                force: true,
+                themeOverride: NeutralExportTheme);
+            if (!rendered)
+            {
+                throw new InvalidOperationException("預覽尚未就緒，無法匯出 PDF。");
+            }
+
             await _preview.PrintToPdfAsync(path);
-            StatusText = $"已匯出 PDF：{Path.GetFileName(path)}";
+            ShowExportSuccess("PDF", path);
         }
         catch (Exception ex)
         {
@@ -1105,6 +1130,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            if (themeOverridden)
+            {
+                try
+                {
+                    await _preview.SetThemeAsync(_currentTheme);
+                }
+                catch (Exception)
+                {
+                }
+            }
+
             if (switchedViewMode)
             {
                 ViewMode = previousViewMode;
@@ -1124,6 +1160,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        IsExportSuccessVisible = false;
         SetBusy(true, "正在匯出 Word...");
 
         try
@@ -1141,7 +1178,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 document.Text,
                 path,
                 string.IsNullOrEmpty(document.FileDirectory) ? null : document.FileDirectory);
-            StatusText = $"已匯出 Word：{Path.GetFileName(path)}";
+            ShowExportSuccess("Word", path);
         }
         catch (Exception ex)
         {
@@ -1163,7 +1200,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _isExportingHtml = true;
+        IsExportSuccessVisible = false;
         SetBusy(true, "正在匯出 HTML...");
+        var themeOverridden = false;
 
         try
         {
@@ -1177,7 +1216,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var rendered = await RenderPreviewNowAsync(document, force: true);
+            themeOverridden = true;
+            var rendered = await RenderPreviewNowAsync(
+                document,
+                force: true,
+                themeOverride: NeutralExportTheme);
             if (!rendered)
             {
                 throw new InvalidOperationException("預覽尚未就緒，無法匯出 HTML。");
@@ -1189,11 +1232,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await _htmlExport.ExportAsync(
                 contentHtml,
                 document.Title,
-                _currentTheme,
                 directory,
                 path);
 
-            StatusText = $"已匯出 HTML：{Path.GetFileName(path)}";
+            ShowExportSuccess("HTML", path);
         }
         catch (Exception ex)
         {
@@ -1201,8 +1243,66 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            if (themeOverridden)
+            {
+                try
+                {
+                    await _preview.SetThemeAsync(_currentTheme);
+                }
+                catch (Exception)
+                {
+                }
+            }
+
             _isExportingHtml = false;
             SetBusy(false, string.Empty);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenExportedFileAsync()
+    {
+        var path = _lastExportPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            ShowError("無法開啟匯出檔案", "找不到匯出檔案。");
+            return;
+        }
+
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            if (!await Launcher.LaunchFileAsync(file))
+            {
+                ShowError("無法開啟匯出檔案", "系統沒有可開啟此檔案的應用程式。");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError("無法開啟匯出檔案", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void RevealExportedFile()
+    {
+        var path = _lastExportPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            ShowError("無法顯示匯出檔案", "找不到匯出檔案。");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowError("無法顯示匯出檔案", ex.Message);
         }
     }
 
@@ -2252,7 +2352,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await RenderPreviewNowAsync(document);
     }
 
-    private async Task<bool> RenderPreviewNowAsync(DocumentViewModel? document, bool force = false)
+    private async Task<bool> RenderPreviewNowAsync(
+        DocumentViewModel? document,
+        bool force = false,
+        string? themeOverride = null)
     {
         if (document is null || _preview is null || (!force && ViewMode == EditorViewMode.Edit))
         {
@@ -2285,7 +2388,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             await _preview.RenderAsync(
                 html,
-                _currentTheme,
+                themeOverride ?? _currentTheme,
                 Guid.NewGuid().ToString("N"),
                 document.Id,
                 document.PreviewScrollLine,
@@ -2931,9 +3034,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         BusyText = text;
     }
 
+    private void ShowExportSuccess(string format, string path)
+    {
+        _lastExportPath = path;
+        ExportSuccessMessage = $"已匯出 {format}：{Path.GetFileName(path)}";
+        StatusText = ExportSuccessMessage;
+        IsExportSuccessVisible = true;
+        ScheduleExportBannerAutoHide();
+    }
+
+    private void ScheduleExportBannerAutoHide()
+    {
+        var previous = _exportBannerCancellation;
+        _exportBannerCancellation = new CancellationTokenSource();
+        previous?.Cancel();
+        previous?.Dispose();
+        _ = HideExportBannerAsync(_exportBannerCancellation.Token);
+    }
+
+    private async Task HideExportBannerAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(ExportBannerAutoHideMilliseconds, cancellationToken).ConfigureAwait(false);
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    IsExportSuccessVisible = false;
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     private void ShowError(string title, string message)
     {
         _logger.LogError("{Title}: {Message}", title, message);
+        IsExportSuccessVisible = false;
         ErrorMessage = $"{title}：{message}";
         IsErrorVisible = true;
     }
@@ -3510,6 +3650,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _translationCancellation?.Dispose();
         _searchCancellation?.Cancel();
         _searchCancellation?.Dispose();
+        _exportBannerCancellation?.Cancel();
+        _exportBannerCancellation?.Dispose();
         _documentSwitchLock.Dispose();
     }
 

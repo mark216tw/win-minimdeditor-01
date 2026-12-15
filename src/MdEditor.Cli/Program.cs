@@ -89,22 +89,22 @@ internal static class Program
 
             用法：
               mdeditor-cli export docx <input.md> [-o <output.docx>] [--force] [--quiet]
-              mdeditor-cli export html <input.md> [-o <output.html>] [--theme <theme>] [--force] [--quiet]
-              mdeditor-cli export pdf  <input.md> [-o <output.pdf>]  [--theme <theme>] [--force] [--quiet]
+              mdeditor-cli export html <input.md> [-o <output.html>] [--force] [--quiet]
+              mdeditor-cli export pdf  <input.md> [-o <output.pdf>]  [--force] [--quiet]
               mdeditor-cli help
               mdeditor-cli version
 
             說明：
               - 未指定 -o 時，輸出到輸入檔旁，使用相同主檔名。
               - 預設不覆寫既有檔案；需要覆寫時加上 --force。
-              - --theme 僅適用 html 與 pdf，未指定時使用 App 目前主題。
+              - html 與 pdf 一律使用固定淺色中性樣式，不隨 App 顯示模式或主題改變。
               - html 與 pdf 需要 WebView2 Runtime 與同資料夾的 MdEditor.exe。
               - docx 不需要 WebView2。
               - 錯誤訊息會輸出到 stderr。
 
             範例：
               mdeditor-cli export docx note.md
-              mdeditor-cli export html note.md -o out\note.html --theme dark
+              mdeditor-cli export html note.md -o out\note.html
               mdeditor-cli export pdf note.md --force --quiet
 
             結束代碼：

@@ -152,23 +152,8 @@ public partial class App : Application
             var settings = _host.Services.GetRequiredService<ISettingsService>();
             await settings.LoadAsync();
 
-            var theme = request.Theme;
-            if (string.IsNullOrWhiteSpace(theme))
-            {
-                theme = AppThemeCatalog.Resolve(
-                    settings.Settings.Theme,
-                    settings.Settings.ThemeColor,
-                    Application.Current.RequestedTheme == ApplicationTheme.Dark).WebTheme;
-            }
-
-            theme = theme.Trim().ToLowerInvariant();
-            if (!HtmlExportService.IsSupportedTheme(theme))
-            {
-                throw new AutomationExportException(2, $"不支援的主題：{theme}");
-            }
-
             var runner = _host.Services.GetRequiredService<AutomationExportRunner>();
-            await runner.RunAsync(request, theme, settings.Settings.EditorFontSize);
+            await runner.RunAsync(request, settings.Settings.EditorFontSize);
             Environment.ExitCode = 0;
         }
         catch (AutomationExportException ex)

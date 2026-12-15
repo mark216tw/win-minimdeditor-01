@@ -18,7 +18,6 @@ public sealed class CliExportArgumentsTests
         Assert.Equal(CliExportFormat.Docx, options.Format);
         Assert.Equal("note.md", options.InputPath);
         Assert.Null(options.OutputPath);
-        Assert.Null(options.Theme);
         Assert.False(options.Force);
         Assert.False(options.Quiet);
     }
@@ -27,7 +26,7 @@ public sealed class CliExportArgumentsTests
     public void TryParse_HtmlWithAllOptions()
     {
         var parsed = CliExportArguments.TryParse(
-            ["export", "html", "note.md", "-o", "out.html", "--theme", "dark", "--force", "--quiet"],
+            ["export", "html", "note.md", "-o", "out.html", "--force", "--quiet"],
             out var options,
             out var error);
 
@@ -35,7 +34,6 @@ public sealed class CliExportArgumentsTests
         Assert.NotNull(options);
         Assert.Equal(CliExportFormat.Html, options.Format);
         Assert.Equal("out.html", options.OutputPath);
-        Assert.Equal("dark", options.Theme);
         Assert.True(options.Force);
         Assert.True(options.Quiet);
     }
@@ -44,7 +42,7 @@ public sealed class CliExportArgumentsTests
     public void TryParse_SupportsEqualsSyntax()
     {
         var parsed = CliExportArguments.TryParse(
-            ["export", "pdf", "--output=out.pdf", "note.md", "--theme=sepia-light"],
+            ["export", "pdf", "--output=out.pdf", "note.md"],
             out var options,
             out var error);
 
@@ -52,7 +50,6 @@ public sealed class CliExportArgumentsTests
         Assert.NotNull(options);
         Assert.Equal(CliExportFormat.Pdf, options.Format);
         Assert.Equal("out.pdf", options.OutputPath);
-        Assert.Equal("sepia-light", options.Theme);
     }
 
     [Fact]
@@ -105,15 +102,15 @@ public sealed class CliExportArgumentsTests
     }
 
     [Fact]
-    public void TryParse_RejectsThemeForDocx()
+    public void TryParse_RejectsRemovedThemeOption()
     {
         var parsed = CliExportArguments.TryParse(
-            ["export", "docx", "note.md", "--theme", "dark"],
+            ["export", "html", "note.md", "--theme", "dark"],
             out _,
             out var error);
 
         Assert.False(parsed);
-        Assert.Contains("docx", error);
+        Assert.Contains("未知選項", error);
     }
 
     [Fact]

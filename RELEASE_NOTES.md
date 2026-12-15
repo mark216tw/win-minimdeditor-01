@@ -1,6 +1,23 @@
-# MiniMdEditor v1.5.0
+# MiniMdEditor v1.5.4
 
 Windows 10／11 的輕量原生 Markdown 桌面編輯器（支援 x64 與 ARM64），結合 WinUI 3 外殼、CodeMirror 6 編輯器與離線即時預覽。
+
+## v1.5.4 重點
+
+- **分頁顯示檔案路徑**：滑鼠移到分頁時，以工具提示顯示該文件的完整路徑與檔名，方便辨識同名檔案。
+- **未儲存文件不顯示提示**：尚未存檔的新文件不會出現路徑提示。
+
+## v1.5.3 重點
+
+- **匯出通知自動關閉**：PDF、Word、HTML 匯出成功後的通知會在數秒後自動收合，不再長時間遮擋編輯畫面。
+
+## v1.5.2 重點
+
+- **匯出固定淺色**：PDF 與 HTML 匯出不再跟著 App 的顯示模式或主題變色，一律使用白底黑字的淺色中性樣式。
+- **圖表與程式碼一致**：PDF 匯出前會先以淺色重新渲染預覽，Mermaid 圖表與程式碼高亮不會再出現深色區塊；完成後自動恢復原本的主題。
+- **HTML 更中性**：輸出的 HTML 不再帶主題屬性，固定使用淺色語法高亮。
+- **Word 維持原有配色**：Word 匯出不受影響。
+- **CLI 調整**：移除已無意義的 `--theme` 參數。
 
 ## v1.5.0 重點
 
@@ -98,8 +115,8 @@ Windows 10／11 的輕量原生 Markdown 桌面編輯器（支援 x64 與 ARM64�
 
 | 檔案 | 架構 |
 | --- | --- |
-| `MdEditor-1.5.0-win-x64.zip` | x64（一般 Intel／AMD 電腦） |
-| `MdEditor-1.5.0-win-arm64.zip` | ARM64（Windows on Arm 裝置） |
+| `MdEditor-1.5.4-win-x64.zip` | x64（一般 Intel／AMD 電腦） |
+| `MdEditor-1.5.4-win-arm64.zip` | ARM64（Windows on Arm 裝置） |
 
 本發行版為**非 Self-Contained**（framework-dependent）套件，執行前請先安裝與 App 相同架構的執行環境：
 

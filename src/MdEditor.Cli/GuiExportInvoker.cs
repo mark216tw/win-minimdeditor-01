@@ -30,12 +30,6 @@ internal static class GuiExportInvoker
         startInfo.ArgumentList.Add("--output");
         startInfo.ArgumentList.Add(outputPath);
 
-        if (!string.IsNullOrWhiteSpace(options.Theme))
-        {
-            startInfo.ArgumentList.Add("--theme");
-            startInfo.ArgumentList.Add(options.Theme);
-        }
-
         if (options.Force)
         {
             startInfo.ArgumentList.Add("--force");

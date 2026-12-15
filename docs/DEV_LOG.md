@@ -4,6 +4,84 @@
 
 ---
 
+## 2026-12-15 - v1.5.4
+
+### 目標
+在文件分頁上停留滑鼠時顯示該檔案的完整路徑，方便辨識同名檔案。
+
+### 變更
+- `src/MdEditor/MainWindow.xaml`：分頁樣板的根 `Grid` 加入 `ToolTipService.ToolTip`，以單向繫結 `DocumentViewModel.FilePath`；未命名或尚未儲存的文件因沒有路徑，不顯示提示。
+- `Directory.Build.props`：版本升級至 `1.5.4`（`FileVersion` 同步）。
+
+### 問題與解法
+- 直接繫結 `FilePath`，檔案另存新檔或開啟後路徑變更時，`OneWay` 繫結會自動更新提示內容。
+- 關閉按鈕有自己的「關閉文件」提示，滑過按鈕時不會被完整路徑蓋掉。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-15 - v1.5.3
+
+### 目標
+匯出完成的 InfoBar 訊息改為定時自動消失，避免長期佔用畫面。
+
+### 變更
+- `src/MdEditor/ViewModels/MainViewModel.cs`：`ShowExportSuccess` 後啟動 6 秒計時，逾時經 `IUiDispatcher` 將 `IsExportSuccessVisible` 設回 `false`；重複匯出會先取消前一計時，`Dispose` 時一併取消與釋放。
+
+### 問題與解法
+- 自動隱藏須回到 UI 執行緒更新繫結屬性 → 以 `_dispatcher.TryEnqueue` 切回 UI 執行緒並檢查取消狀態。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-15 - v1.5.2
+
+### 目標
+匯出 PDF 與 HTML 時不再反映 App 當下的顯示模式與主題色彩，改為固定淺色中性文件樣式；Word 維持既有文件配色。移除已無意義的 CLI `--theme`。
+
+### 變更
+- `src/MdEditor/Assets/Preview/preview.css`：新增預設 `:root` 淺色變數，讓不含 `data-theme` 的匯出 HTML 仍能解析色彩。
+- `src/MdEditor.Core/Services/HtmlExportService.cs`：`ExportAsync` 移除 `theme` 參數；固定使用 `github.min.css`；輸出的 `<html>` 不再帶 `data-theme`；移除主題常數與判斷。
+- `src/MdEditor/ViewModels/MainViewModel.cs`：`RenderPreviewNowAsync` 新增 `themeOverride`；PDF／HTML 匯出前以 `light` 渲染（含 Mermaid），完成後在 `finally` 還原目前主題。
+- `src/MdEditor/Services/AutomationExportRunner.cs`、`src/MdEditor/App.xaml.cs`：自動化匯出固定以 `light` 渲染，移除主題解析與驗證。
+- `src/MdEditor/Views/PreviewHostView.xaml.cs`：`RenderAsync` 同步 `SetBackground`；`PrintToPdfAsync` 列印前將 `DefaultBackgroundColor` 設為白色並於 `finally` 還原，修正 PDF 頁面邊界外仍顯示主題背景色的問題。
+- `src/MdEditor/ViewModels/MainViewModel.cs`：PDF 匯出前取消待執行的預覽 debounce，並檢查渲染結果，避免列印到舊主題畫面。
+- `src/MdEditor.Cli/*`、`src/MdEditor.Core/Helpers/*`：移除 `--theme` 參數、`CliExportOptions.Theme`、`AutomationExportRequest.Theme` 與相關驗證／轉送；更新 CLI 說明。
+- 測試：`HtmlExportServiceTests` 改為驗證無 `data-theme` 且固定淺色高亮；`CliExportArgumentsTests`、`AutomationExportArgumentsTests` 移除 `--theme` 並改為預期未知選項。
+- `Directory.Build.props`：版本升級至 `1.5.2`（`FileVersion` 同步）。
+
+### 問題與解法
+- 深色模式下 PDF 的程式碼區塊與 Mermaid 仍是深色 → 列印前先以 `light` 重新渲染預覽，列印後再切回目前主題。
+- HTML 匯出若只換 CSS 變數，Mermaid SVG 仍是深色 → 同樣改以 `light` 渲染後再取得 DOM。
+- 匯出 HTML 不含 `data-theme` 時變數未定義 → 在 `preview.css` 增加預設 `:root` 淺色變數。
+- PDF 內容區已白底，但 A4 頁面邊界外仍是主題色 → 邊界外由 WebView2 `DefaultBackgroundColor` 決定，列印前改設白色並於列印後還原。
+
+### 待辦／已知限制
+- 既有 CLI 指令若帶 `--theme` 會改以「未知選項」失敗，需移除該參數。
+- 尚未實測 Windows 10 1809 與 ARM64 實機。
+
+## 2026-12-15 - v1.5.1
+
+### 目標
+匯出 PDF、Word、HTML 完成後顯示成功提示，並提供「開啟檔案」與「在資料夾中顯示」兩個可直接操作的按鈕。
+
+### 變更
+- `src/MdEditor/ViewModels/MainViewModel.cs`：新增 `IsExportSuccessVisible`、`ExportSuccessMessage` 與 `_lastExportPath`；新增 `OpenExportedFileAsync`（以 `Launcher.LaunchFileAsync` 開啟）與 `RevealExportedFile`（以 `explorer.exe /select` 定位）命令；新增 `ShowExportSuccess`，並讓三個匯出流程改於成功後顯示提示，`ShowError` 時一併關閉成功列。
+- `src/MdEditor/MainWindow.xaml`：新增 `ExportBar` 成功 InfoBar（`Severity="Success"`），內含「開啟檔案」與「在資料夾中顯示」兩個 `HyperlinkButton`；新增列並調整既有 InfoBar 與狀態列列號。
+- `src/MdEditor/MainWindow.xaml.cs`：`ExportBar.Closed` 關閉時重設 `IsExportSuccessVisible`。
+- `Directory.Build.props`：版本升級至 `1.5.1`（`FileVersion` 同步）。
+
+### 問題與解法
+- `InfoBar` 僅支援單一 `ActionButton`，兩個動作改放在 `Content` 的橫向 `StackPanel`（`HyperlinkButton`）。
+- 匯出路徑原本只是區域變數，無法供後續開啟 → 以 `_lastExportPath` 保存最近一次匯出路徑。
+
+### 待辦／已知限制
+- 開啟檔案依賴系統預設應用程式；若系統無對應關聯會以錯誤列提示。
+
 ## 2026-11-25 - v1.5.0
 
 ### 目標

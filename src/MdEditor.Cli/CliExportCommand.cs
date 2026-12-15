@@ -33,8 +33,6 @@ internal static class CliExportCommand
                 $"檔案大小超過上限（{FileService.MaxSupportedFileBytes / (1024 * 1024)} MB）。");
         }
 
-        ValidateTheme(options);
-
         var outputPath = ResolveOutputPath(options, inputPath);
 
         if (File.Exists(outputPath) && !options.Force)
@@ -154,21 +152,6 @@ internal static class CliExportCommand
         }
 
         return fullPath;
-    }
-
-    private static void ValidateTheme(CliExportOptions options)
-    {
-        if (options.Theme is null)
-        {
-            return;
-        }
-
-        if (!HtmlExportService.IsSupportedTheme(options.Theme))
-        {
-            throw new CliFailureException(
-                ExitUsage,
-                $"不支援的主題：{options.Theme}。可用主題：{string.Join("、", HtmlExportService.SupportedThemes)}");
-        }
     }
 
     private static string CreateTempPath(string outputPath)

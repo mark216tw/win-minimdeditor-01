@@ -76,6 +76,7 @@ public sealed partial class PreviewHostView : UserControl, IPreviewHost
         await InitializeAsync();
 
         _theme = AppThemeCatalog.FromWebTheme(theme).WebTheme;
+        SetBackground(_theme);
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var previous = _pendingRender;
         _pendingRender = (renderId, completion);
@@ -289,21 +290,30 @@ public sealed partial class PreviewHostView : UserControl, IPreviewHost
         await PrepareForPrintAsync();
 
         var core = WebView.CoreWebView2;
-        var settings = core.Environment.CreatePrintSettings();
-        settings.PageWidth = 8.27;
-        settings.PageHeight = 11.69;
-        settings.MarginTop = 0.71;
-        settings.MarginBottom = 0.63;
-        settings.MarginLeft = 0.63;
-        settings.MarginRight = 0.63;
-        settings.ShouldPrintBackgrounds = true;
-        settings.ShouldPrintHeaderAndFooter = false;
-        settings.Orientation = CoreWebView2PrintOrientation.Portrait;
+        WebView.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255);
 
-        var success = await core.PrintToPdfAsync(outputPath, settings);
-        if (!success)
+        try
         {
-            throw new InvalidOperationException("PDF 輸出失敗。");
+            var settings = core.Environment.CreatePrintSettings();
+            settings.PageWidth = 8.27;
+            settings.PageHeight = 11.69;
+            settings.MarginTop = 0.71;
+            settings.MarginBottom = 0.63;
+            settings.MarginLeft = 0.63;
+            settings.MarginRight = 0.63;
+            settings.ShouldPrintBackgrounds = true;
+            settings.ShouldPrintHeaderAndFooter = false;
+            settings.Orientation = CoreWebView2PrintOrientation.Portrait;
+
+            var success = await core.PrintToPdfAsync(outputPath, settings);
+            if (!success)
+            {
+                throw new InvalidOperationException("PDF 輸出失敗。");
+            }
+        }
+        finally
+        {
+            SetBackground(_theme);
         }
     }
 

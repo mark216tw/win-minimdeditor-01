@@ -14,10 +14,10 @@ public sealed class AutomationExportRunner(
     ILogger<AutomationExportRunner> logger)
 {
     private const string DocumentId = "automation-export";
+    private const string NeutralExportTheme = "light";
 
     public async Task RunAsync(
         AutomationExportRequest request,
-        string webTheme,
         double fontSize)
     {
         var inputPath = Path.GetFullPath(request.InputPath);
@@ -70,7 +70,6 @@ public sealed class AutomationExportRunner(
                 html,
                 title,
                 documentDirectory,
-                webTheme,
                 fontSize,
                 tempPath);
 
@@ -114,7 +113,6 @@ public sealed class AutomationExportRunner(
         string html,
         string title,
         string? documentDirectory,
-        string webTheme,
         double fontSize,
         string outputPath)
     {
@@ -156,7 +154,7 @@ public sealed class AutomationExportRunner(
 
             await preview.RenderAsync(
                 html,
-                webTheme,
+                NeutralExportTheme,
                 Guid.NewGuid().ToString("N"),
                 DocumentId);
 
@@ -166,7 +164,6 @@ public sealed class AutomationExportRunner(
                 await htmlExportService.ExportAsync(
                     rendered,
                     title,
-                    webTheme,
                     documentDirectory,
                     outputPath);
             }
