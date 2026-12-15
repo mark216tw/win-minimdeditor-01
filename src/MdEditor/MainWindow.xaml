@@ -30,6 +30,30 @@
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
+            <Style x:Key="ToolbarToggleButtonStyle" TargetType="ToggleButton">
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="StatusBarButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="24" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Padding" Value="6,0" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
         </Grid.Resources>
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator
@@ -96,6 +120,14 @@
                 Key="F3"
                 Invoked="FindPreviousAccelerator_Invoked"
                 Modifiers="Shift" />
+            <KeyboardAccelerator
+                Key="G"
+                Invoked="GoToLineAccelerator_Invoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="O"
+                Invoked="ToggleOutlineAccelerator_Invoked"
+                Modifiers="Control,Shift" />
         </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -181,21 +213,26 @@
                     Text="全選" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem
-                    Command="{x:Bind ViewModel.OpenFindCommand}"
+                    Command="{x:Bind ViewModel.Search.OpenFindCommand}"
                     KeyboardAcceleratorTextOverride="Ctrl+F"
                     Text="尋找..." />
                 <MenuFlyoutItem
-                    Command="{x:Bind ViewModel.OpenReplaceCommand}"
+                    Command="{x:Bind ViewModel.Search.OpenReplaceCommand}"
                     KeyboardAcceleratorTextOverride="Ctrl+H"
                     Text="取代..." />
                 <MenuFlyoutItem
-                    Command="{x:Bind ViewModel.FindNextCommand}"
+                    Command="{x:Bind ViewModel.Search.FindNextCommand}"
                     KeyboardAcceleratorTextOverride="F3"
                     Text="尋找下一個" />
                 <MenuFlyoutItem
-                    Command="{x:Bind ViewModel.FindPreviousCommand}"
+                    Command="{x:Bind ViewModel.Search.FindPreviousCommand}"
                     KeyboardAcceleratorTextOverride="Shift+F3"
                     Text="尋找上一個" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem
+                    Command="{x:Bind ViewModel.GoToLineCommand}"
+                    KeyboardAcceleratorTextOverride="Ctrl+G"
+                    Text="前往行..." />
             </MenuBarItem>
             <MenuBarItem AccessKey="V" Title="檢視 (V)">
                 <MenuFlyoutItem
@@ -215,9 +252,18 @@
                     Text="並排" />
                 <MenuFlyoutSeparator />
                 <ToggleMenuFlyoutItem
+                    Command="{x:Bind ViewModel.ToggleOutlineCommand}"
+                    IsChecked="{x:Bind ViewModel.IsOutlineOpen, Mode=OneWay}"
+                    KeyboardAcceleratorTextOverride="Ctrl+Shift+O"
+                    Text="文件大綱" />
+                <ToggleMenuFlyoutItem
                     Command="{x:Bind ViewModel.ToggleWordWrapCommand}"
                     IsChecked="{x:Bind ViewModel.WordWrapEnabled, Mode=OneWay}"
                     Text="自動換行" />
+                <ToggleMenuFlyoutItem
+                    Command="{x:Bind ViewModel.ToggleSyncScrollingCommand}"
+                    IsChecked="{x:Bind ViewModel.SyncScrollingEnabled, Mode=OneWay}"
+                    Text="同步捲動" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem
                     Command="{x:Bind ViewModel.ZoomInCommand}"
@@ -252,6 +298,14 @@
                     Opacity="0.12" />
                 <SolidColorBrush
                     x:Key="ButtonBackgroundPressed"
+                    Color="{ThemeResource TextFillColorPrimary}"
+                    Opacity="0.2" />
+                <SolidColorBrush
+                    x:Key="ToggleButtonBackgroundPointerOver"
+                    Color="{ThemeResource TextFillColorPrimary}"
+                    Opacity="0.12" />
+                <SolidColorBrush
+                    x:Key="ToggleButtonBackgroundPressed"
                     Color="{ThemeResource TextFillColorPrimary}"
                     Opacity="0.2" />
             </Grid.Resources>
@@ -459,7 +513,7 @@
 
                     <Button
                         AutomationProperties.Name="尋找"
-                        Command="{x:Bind ViewModel.OpenFindCommand}"
+                        Command="{x:Bind ViewModel.Search.OpenFindCommand}"
                         Style="{StaticResource ToolbarButtonStyle}"
                         ToolTipService.ToolTip="尋找 (Ctrl+F)">
                         <Path Style="{StaticResource ToolbarSearchIcon}" />
@@ -473,12 +527,35 @@
                         Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                     <Button
+                        AutomationProperties.Name="文件大綱"
+                        Command="{x:Bind ViewModel.ToggleOutlineCommand}"
+                        Style="{StaticResource ToolbarButtonStyle}"
+                        ToolTipService.ToolTip="文件大綱 (Ctrl+Shift+O)">
+                        <FontIcon
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="14"
+                            Glyph="&#xE8FD;" />
+                    </Button>
+
+                    <Button
                         AutomationProperties.Name="切換檢視模式"
                         Command="{x:Bind ViewModel.CycleViewModeCommand}"
                         Style="{StaticResource ToolbarButtonStyle}"
                         ToolTipService.ToolTip="{x:Bind ViewModel.ViewModeToolTip, Mode=OneWay}">
                         <Path Style="{StaticResource ToolbarViewIcon}" />
                     </Button>
+
+                    <ToggleButton
+                        AutomationProperties.Name="同步捲動"
+                        Command="{x:Bind ViewModel.ToggleSyncScrollingCommand}"
+                        IsChecked="{x:Bind ViewModel.SyncScrollingEnabled, Mode=OneWay}"
+                        Style="{StaticResource ToolbarToggleButtonStyle}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.SyncScrollingToolTip, Mode=OneWay}">
+                        <FontIcon
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="14"
+                            Glyph="&#xE895;" />
+                    </ToggleButton>
                 </StackPanel>
             </ScrollViewer>
         </Grid>
@@ -488,6 +565,9 @@
             Grid.Row="2"
             Padding="8,4,8,0"
             HorizontalAlignment="Stretch"
+            AllowDrop="True"
+            CanDragItems="True"
+            CanReorderItems="True"
             IsItemClickEnabled="False"
             ItemsSource="{x:Bind ViewModel.Documents, Mode=OneWay}"
             SelectionChanged="DocumentTabs_SelectionChanged"
@@ -619,7 +699,7 @@
             BorderThickness="1"
             CornerRadius="8"
             KeyDown="SearchBar_KeyDown"
-            Visibility="{x:Bind ViewModel.SearchBarVisibility, Mode=OneWay}">
+            Visibility="{x:Bind ViewModel.Search.SearchBarVisibility, Mode=OneWay}">
             <StackPanel Spacing="6">
                 <Grid ColumnSpacing="4">
                     <Grid.ColumnDefinitions>
@@ -642,13 +722,13 @@
                         Height="28"
                         Padding="0"
                         AutomationProperties.Name="展開或收合取代"
-                        Command="{x:Bind ViewModel.ToggleReplaceVisibilityCommand}"
+                        Command="{x:Bind ViewModel.Search.ToggleReplaceVisibilityCommand}"
                         Style="{StaticResource ToolbarButtonStyle}"
                         ToolTipService.ToolTip="展開／收合取代 (Ctrl+H)">
                         <FontIcon
                             FontFamily="{ThemeResource SymbolThemeFontFamily}"
                             FontSize="11"
-                            Glyph="{x:Bind ViewModel.ReplaceToggleGlyph, Mode=OneWay}" />
+                            Glyph="{x:Bind ViewModel.Search.ReplaceToggleGlyph, Mode=OneWay}" />
                     </Button>
 
                     <TextBox
@@ -658,7 +738,7 @@
                         AutomationProperties.Name="尋找文字"
                         KeyDown="FindTextBox_KeyDown"
                         PlaceholderText="尋找..."
-                        Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        Text="{x:Bind ViewModel.Search.Query, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                     <TextBlock
                         Grid.Column="2"
@@ -667,7 +747,7 @@
                         VerticalAlignment="Center"
                         FontSize="12"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind ViewModel.SearchMatchText, Mode=OneWay}"
+                        Text="{x:Bind ViewModel.Search.MatchText, Mode=OneWay}"
                         TextAlignment="Center" />
 
                     <ToggleButton
@@ -677,11 +757,11 @@
                         MinWidth="0"
                         Padding="0"
                         AutomationProperties.Name="大小寫相符"
-                        Command="{x:Bind ViewModel.ToggleSearchCaseSensitiveCommand}"
+                        Command="{x:Bind ViewModel.Search.ToggleCaseSensitiveCommand}"
                         Content="Aa"
                         CornerRadius="6"
                         FontSize="12"
-                        IsChecked="{x:Bind ViewModel.SearchCaseSensitive, Mode=OneWay}"
+                        IsChecked="{x:Bind ViewModel.Search.CaseSensitive, Mode=OneWay}"
                         ToolTipService.ToolTip="大小寫相符 (Alt+C)" />
 
                     <ToggleButton
@@ -691,11 +771,11 @@
                         MinWidth="0"
                         Padding="0"
                         AutomationProperties.Name="全字相符"
-                        Command="{x:Bind ViewModel.ToggleSearchWholeWordCommand}"
+                        Command="{x:Bind ViewModel.Search.ToggleWholeWordCommand}"
                         Content="Ab"
                         CornerRadius="6"
                         FontSize="12"
-                        IsChecked="{x:Bind ViewModel.SearchWholeWord, Mode=OneWay}"
+                        IsChecked="{x:Bind ViewModel.Search.WholeWord, Mode=OneWay}"
                         ToolTipService.ToolTip="全字相符 (Alt+W)" />
 
                     <ToggleButton
@@ -705,11 +785,11 @@
                         MinWidth="0"
                         Padding="0"
                         AutomationProperties.Name="規則運算式"
-                        Command="{x:Bind ViewModel.ToggleSearchUseRegexCommand}"
+                        Command="{x:Bind ViewModel.Search.ToggleUseRegexCommand}"
                         Content=".*"
                         CornerRadius="6"
                         FontSize="12"
-                        IsChecked="{x:Bind ViewModel.SearchUseRegex, Mode=OneWay}"
+                        IsChecked="{x:Bind ViewModel.Search.UseRegex, Mode=OneWay}"
                         ToolTipService.ToolTip="規則運算式 (Alt+R)" />
 
                     <Border
@@ -725,7 +805,7 @@
                         Width="28"
                         Height="28"
                         AutomationProperties.Name="上一個相符項目"
-                        Command="{x:Bind ViewModel.FindPreviousCommand}"
+                        Command="{x:Bind ViewModel.Search.FindPreviousCommand}"
                         Style="{StaticResource ToolbarButtonStyle}"
                         ToolTipService.ToolTip="上一個 (Shift+F3)">
                         <FontIcon
@@ -739,7 +819,7 @@
                         Width="28"
                         Height="28"
                         AutomationProperties.Name="下一個相符項目"
-                        Command="{x:Bind ViewModel.FindNextCommand}"
+                        Command="{x:Bind ViewModel.Search.FindNextCommand}"
                         Style="{StaticResource ToolbarButtonStyle}"
                         ToolTipService.ToolTip="下一個 (F3)">
                         <FontIcon
@@ -753,7 +833,7 @@
                         Width="28"
                         Height="28"
                         AutomationProperties.Name="關閉搜尋列"
-                        Command="{x:Bind ViewModel.CloseSearchCommand}"
+                        Command="{x:Bind ViewModel.Search.CloseCommand}"
                         Style="{StaticResource ToolbarButtonStyle}"
                         ToolTipService.ToolTip="關閉 (Esc)">
                         <FontIcon
@@ -765,7 +845,7 @@
 
                 <Grid
                     ColumnSpacing="4"
-                    Visibility="{x:Bind ViewModel.ReplaceRowVisibility, Mode=OneWay}">
+                    Visibility="{x:Bind ViewModel.Search.ReplaceRowVisibility, Mode=OneWay}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="28" />
                         <ColumnDefinition Width="*" MaxWidth="360" />
@@ -779,10 +859,10 @@
                         Grid.Column="1"
                         MinWidth="200"
                         AutomationProperties.Name="取代文字"
-                        IsEnabled="{x:Bind ViewModel.IsReplaceInputEnabled, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.Search.IsReplaceInputEnabled, Mode=OneWay}"
                         KeyDown="ReplaceTextBox_KeyDown"
                         PlaceholderText="取代為..."
-                        Text="{x:Bind ViewModel.ReplaceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        Text="{x:Bind ViewModel.Search.ReplaceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                     <Button
                         Grid.Column="2"
@@ -790,11 +870,11 @@
                         Margin="4,0,0,0"
                         Padding="10,0"
                         AutomationProperties.Name="取代"
-                        Command="{x:Bind ViewModel.ReplaceNextCommand}"
+                        Command="{x:Bind ViewModel.Search.ReplaceNextCommand}"
                         Content="取代"
                         CornerRadius="6"
                         FontSize="12"
-                        IsEnabled="{x:Bind ViewModel.CanReplace, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.Search.CanReplace, Mode=OneWay}"
                         ToolTipService.ToolTip="取代目前相符項目 (Enter)" />
 
                     <Button
@@ -802,11 +882,11 @@
                         Height="30"
                         Padding="10,0"
                         AutomationProperties.Name="全部取代"
-                        Command="{x:Bind ViewModel.ReplaceAllCommand}"
+                        Command="{x:Bind ViewModel.Search.ReplaceAllCommand}"
                         Content="全部取代"
                         CornerRadius="6"
                         FontSize="12"
-                        IsEnabled="{x:Bind ViewModel.CanReplace, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.Search.CanReplace, Mode=OneWay}"
                         ToolTipService.ToolTip="全部取代 (Ctrl+Alt+Enter)" />
 
                     <TextBlock
@@ -816,7 +896,7 @@
                         FontSize="12"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="僅在編輯或並排模式可取代"
-                        Visibility="{x:Bind ViewModel.PreviewReplaceHintVisibility, Mode=OneWay}" />
+                        Visibility="{x:Bind ViewModel.Search.PreviewReplaceHintVisibility, Mode=OneWay}" />
                 </Grid>
             </StackPanel>
         </Border>
@@ -826,20 +906,117 @@
             Margin="8,0,8,0"
             ColumnSpacing="0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="EditorColumn" Width="*" MinWidth="220" />
-                <ColumnDefinition x:Name="SplitterColumn" Width="6" />
-                <ColumnDefinition x:Name="PreviewColumn" Width="*" MinWidth="220" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <views:EditorHostView x:Name="EditorHost" Grid.Column="0" />
-            <controls:SplitterHandle
-                x:Name="Splitter"
+            <Border
+                x:Name="OutlinePanel"
+                Grid.Column="0"
+                Width="220"
+                Margin="0,0,8,0"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Visibility="{x:Bind ViewModel.OutlinePanelVisibility, Mode=OneWay}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid
+                        Grid.Row="0"
+                        Padding="12,8,6,8"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,0,0,1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Text="文件大綱" />
+
+                        <Button
+                            Grid.Column="1"
+                            Width="24"
+                            Height="24"
+                            AutomationProperties.Name="關閉文件大綱"
+                            Command="{x:Bind ViewModel.ToggleOutlineCommand}"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            ToolTipService.ToolTip="關閉大綱 (Ctrl+Shift+O)">
+                            <FontIcon
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="10"
+                                Glyph="&#xE711;" />
+                        </Button>
+                    </Grid>
+
+                    <ListView
+                        x:Name="OutlineList"
+                        Grid.Row="1"
+                        Padding="4"
+                        IsItemClickEnabled="True"
+                        ItemClick="OutlineList_ItemClick"
+                        ItemsSource="{x:Bind ViewModel.OutlineItems, Mode=OneWay}"
+                        SelectionMode="None">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="MinHeight" Value="28" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:OutlineItemViewModel">
+                                <TextBlock
+                                    Padding="{x:Bind IndentPadding}"
+                                    FontSize="{x:Bind TitleFontSize}"
+                                    FontWeight="{x:Bind TitleFontWeight}"
+                                    Text="{x:Bind Title}"
+                                    TextTrimming="CharacterEllipsis"
+                                    ToolTipService.ToolTip="{x:Bind ToolTipText}" />
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <TextBlock
+                        Grid.Row="1"
+                        Margin="16,24"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="此文件沒有標題"
+                        Visibility="{x:Bind ViewModel.OutlineEmptyVisibility, Mode=OneWay}" />
+                </Grid>
+            </Border>
+
+            <Grid
                 Grid.Column="1"
-                Width="6"
-                AutomationProperties.Name="調整編輯與預覽寬度"
-                DragDelta="Splitter_DragDelta"
-                ResetRequested="Splitter_ResetRequested" />
-            <views:PreviewHostView x:Name="PreviewHost" Grid.Column="2" />
+                ColumnSpacing="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="EditorColumn" Width="*" MinWidth="220" />
+                    <ColumnDefinition x:Name="SplitterColumn" Width="6" />
+                    <ColumnDefinition x:Name="PreviewColumn" Width="*" MinWidth="220" />
+                </Grid.ColumnDefinitions>
+
+                <views:EditorHostView x:Name="EditorHost" Grid.Column="0" />
+                <controls:SplitterHandle
+                    x:Name="Splitter"
+                    Grid.Column="1"
+                    Width="6"
+                    AutomationProperties.Name="調整編輯與預覽寬度"
+                    DragDelta="Splitter_DragDelta"
+                    ResetRequested="Splitter_ResetRequested" />
+                <views:PreviewHostView x:Name="PreviewHost" Grid.Column="2" />
+            </Grid>
         </Grid>
 
         <InfoBar
@@ -959,24 +1136,64 @@
                     Grid.Column="1"
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
-                    Spacing="14">
+                    Spacing="8">
+                    <Button
+                        AutomationProperties.Name="前往指定行"
+                        Command="{x:Bind ViewModel.GoToLineCommand}"
+                        Content="{x:Bind ViewModel.CursorText, Mode=OneWay}"
+                        Style="{StaticResource StatusBarButtonStyle}"
+                        ToolTipService.ToolTip="點擊前往指定行 (Ctrl+G)" />
                     <TextBlock
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind ViewModel.CursorText, Mode=OneWay}" />
-                    <TextBlock
+                        VerticalAlignment="Center"
                         FontSize="12"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="{x:Bind ViewModel.WordCountText, Mode=OneWay}" />
+                    <Button
+                        AutomationProperties.Name="切換檔案編碼"
+                        Content="{x:Bind ViewModel.EncodingText, Mode=OneWay}"
+                        Style="{StaticResource StatusBarButtonStyle}"
+                        ToolTipService.ToolTip="點擊切換儲存編碼">
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetEncodingCommand}"
+                                    CommandParameter="UTF-8"
+                                    Text="UTF-8" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetEncodingCommand}"
+                                    CommandParameter="UTF-8-BOM"
+                                    Text="UTF-8 (BOM)" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetEncodingCommand}"
+                                    CommandParameter="UTF-16-LE"
+                                    Text="UTF-16 LE" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetEncodingCommand}"
+                                    CommandParameter="UTF-16-BE"
+                                    Text="UTF-16 BE" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Button
+                        AutomationProperties.Name="切換換行格式"
+                        Content="{x:Bind ViewModel.LineEndingText, Mode=OneWay}"
+                        Style="{StaticResource StatusBarButtonStyle}"
+                        ToolTipService.ToolTip="點擊切換換行格式">
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetLineEndingCommand}"
+                                    CommandParameter="LF"
+                                    Text="LF (Unix)" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetLineEndingCommand}"
+                                    CommandParameter="CRLF"
+                                    Text="CRLF (Windows)" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                     <TextBlock
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind ViewModel.EncodingText, Mode=OneWay}" />
-                    <TextBlock
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind ViewModel.LineEndingText, Mode=OneWay}" />
-                    <TextBlock
+                        VerticalAlignment="Center"
                         FontSize="12"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="{x:Bind ViewModel.SaveStateText, Mode=OneWay}" />

@@ -400,7 +400,7 @@ function isMermaidCode(code) {
   );
 }
 
-function collectMermaidBlocks(root) {
+function collectMermaidBlocks(root, includeRendered = false) {
   const blocks = [];
   const holders = new Set();
 
@@ -425,6 +425,12 @@ function collectMermaidBlocks(root) {
 
   for (const holder of root.querySelectorAll('.mermaid-figure, .mermaid-error')) {
     if (holders.has(holder) || !holder.dataset.mermaidSource) {
+      continue;
+    }
+
+    if (!includeRendered &&
+      holder.classList.contains('mermaid-figure') &&
+      holder.dataset.mermaidTheme === currentTheme) {
       continue;
     }
 
@@ -505,6 +511,7 @@ function createMermaidFigure(source, svg) {
   const figure = document.createElement('div');
   figure.className = 'mermaid-figure';
   figure.dataset.mermaidSource = source;
+  figure.dataset.mermaidTheme = currentTheme;
   figure.innerHTML = svg;
 
   const element = figure.querySelector('svg');
@@ -531,6 +538,9 @@ async function renderMermaidBlocks(blocks, generation) {
           const errorBox = createMermaidError(source, error);
           if (holder.dataset.line) {
             errorBox.dataset.line = holder.dataset.line;
+          }
+          if (holder.__mdSignature !== undefined) {
+            errorBox.__mdSignature = holder.__mdSignature;
           }
           holder.replaceWith(errorBox);
         }
@@ -564,6 +574,9 @@ async function renderMermaidBlocks(blocks, generation) {
       if (holder.dataset.line) {
         figure.dataset.line = holder.dataset.line;
       }
+      if (holder.__mdSignature !== undefined) {
+        figure.__mdSignature = holder.__mdSignature;
+      }
       holder.replaceWith(figure);
       continue;
     }
@@ -582,6 +595,9 @@ async function renderMermaidBlocks(blocks, generation) {
       if (holder.dataset.line) {
         figure.dataset.line = holder.dataset.line;
       }
+      if (holder.__mdSignature !== undefined) {
+        figure.__mdSignature = holder.__mdSignature;
+      }
       holder.replaceWith(figure);
       if (typeof result.bindFunctions === 'function') {
         result.bindFunctions(figure);
@@ -594,6 +610,9 @@ async function renderMermaidBlocks(blocks, generation) {
       const errorBox = createMermaidError(source, error);
       if (holder.dataset.line) {
         errorBox.dataset.line = holder.dataset.line;
+      }
+      if (holder.__mdSignature !== undefined) {
+        errorBox.__mdSignature = holder.__mdSignature;
       }
       holder.replaceWith(errorBox);
     } finally {
@@ -657,6 +676,12 @@ function enhanceCodeBlocks() {
 
     const wrapper = document.createElement('div');
     wrapper.className = 'code-block';
+    if (pre.dataset.line) {
+      wrapper.dataset.line = pre.dataset.line;
+    }
+    if (pre.__mdSignature !== undefined) {
+      wrapper.__mdSignature = pre.__mdSignature;
+    }
     pre.parentNode.insertBefore(wrapper, pre);
     wrapper.appendChild(pre);
 
@@ -772,6 +797,106 @@ function scrollToSourceLine(line, percent) {
   window.scrollTo(0, Math.max(0, Math.min(maxScroll, targetY)));
 }
 
+function stripDataLineAttributes(html) {
+  return html.replace(/\sdata-line="[^"]*"/g, '');
+}
+
+function syncDataLines(targetNode, sourceNode) {
+  if (targetNode.nodeType !== Node.ELEMENT_NODE || sourceNode.nodeType !== Node.ELEMENT_NODE) {
+    return;
+  }
+
+  const sourceLine = sourceNode.getAttribute('data-line');
+  if (sourceLine !== null) {
+    targetNode.setAttribute('data-line', sourceLine);
+  }
+
+  if (targetNode.classList.contains('code-block')) {
+    const innerPre = targetNode.querySelector(':scope > pre');
+    if (innerPre && sourceLine !== null) {
+      innerPre.setAttribute('data-line', sourceLine);
+    }
+    return;
+  }
+
+  if (targetNode.classList.contains('mermaid-figure') || targetNode.classList.contains('mermaid-error')) {
+    return;
+  }
+
+  const targetLineNodes = targetNode.querySelectorAll('[data-line]');
+  const sourceLineNodes = sourceNode.querySelectorAll('[data-line]');
+  const count = Math.min(targetLineNodes.length, sourceLineNodes.length);
+  for (let i = 0; i < count; i += 1) {
+    const line = sourceLineNodes[i].getAttribute('data-line');
+    if (line !== null) {
+      targetLineNodes[i].setAttribute('data-line', line);
+    }
+  }
+}
+
+function getNodeSignature(node) {
+  if (node.__mdSignature !== undefined) {
+    return node.__mdSignature;
+  }
+
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    return stripDataLineAttributes(node.outerHTML);
+  }
+
+  return node.nodeValue ?? '';
+}
+
+function stampSignature(node) {
+  node.__mdSignature = node.nodeType === Node.ELEMENT_NODE
+    ? stripDataLineAttributes(node.outerHTML)
+    : (node.nodeValue ?? '');
+  return node;
+}
+
+function patchContent(root, html, sameDocument) {
+  const template = document.createElement('template');
+  template.innerHTML = html ?? '';
+  const newNodes = Array.from(template.content.childNodes).map(stampSignature);
+
+  if (!sameDocument || root.childNodes.length === 0) {
+    root.replaceChildren(...newNodes);
+    return;
+  }
+
+  if (searchMatches.length > 0) {
+    clearPreviewSearchMarks();
+  }
+
+  const oldNodes = Array.from(root.childNodes);
+  let start = 0;
+  let oldEnd = oldNodes.length - 1;
+  let newEnd = newNodes.length - 1;
+
+  while (start <= oldEnd && start <= newEnd &&
+    getNodeSignature(oldNodes[start]) === newNodes[start].__mdSignature) {
+    syncDataLines(oldNodes[start], newNodes[start]);
+    start += 1;
+  }
+
+  while (oldEnd >= start && newEnd >= start &&
+    getNodeSignature(oldNodes[oldEnd]) === newNodes[newEnd].__mdSignature) {
+    syncDataLines(oldNodes[oldEnd], newNodes[newEnd]);
+    oldEnd -= 1;
+    newEnd -= 1;
+  }
+
+  const anchor = oldEnd + 1 < oldNodes.length ? oldNodes[oldEnd + 1] : null;
+  for (let i = start; i <= oldEnd; i += 1) {
+    oldNodes[i].remove();
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (let i = start; i <= newEnd; i += 1) {
+    fragment.appendChild(newNodes[i]);
+  }
+  root.insertBefore(fragment, anchor);
+}
+
 async function renderContent(data) {
   const generation = ++renderGeneration;
   const sameDocument = Boolean(data.documentId) && data.documentId === currentDocumentId;
@@ -786,7 +911,7 @@ async function renderContent(data) {
   highlightObserver.disconnect();
 
   try {
-    content.innerHTML = data.html ?? '';
+    patchContent(content, data.html ?? '', sameDocument);
     setTheme(data.theme);
     enableTaskCheckboxes(content);
     await renderMath(content, generation);
@@ -795,15 +920,13 @@ async function renderContent(data) {
       return;
     }
 
-    if (sameDocument) {
-      restoreScrollPercent(previousScroll);
-    } else {
+    if (!sameDocument) {
       scrollToSourceLine(
         Number(data.previewScrollLine),
         Number(data.previewScrollPercent));
     }
 
-    const mermaidBlocks = collectMermaidBlocks(content);
+    const mermaidBlocks = collectMermaidBlocks(content, false);
 
     if (generation === renderGeneration) {
       await renderMermaidBlocks(mermaidBlocks, generation);
@@ -813,7 +936,9 @@ async function renderContent(data) {
       applyEnhancements();
 
       if (sameDocument) {
-        restoreScrollPercent(previousScroll);
+        if (mermaidBlocks.length > 0) {
+          restoreScrollPercent(previousScroll);
+        }
       } else {
         scrollToSourceLine(
           Number(data.previewScrollLine),
@@ -839,7 +964,7 @@ async function renderContent(data) {
 }
 
 async function rerenderMermaid() {
-  const blocks = collectMermaidBlocks(content);
+  const blocks = collectMermaidBlocks(content, true);
   if (blocks.length === 0) {
     return;
   }
@@ -1213,6 +1338,8 @@ window.addEventListener('keydown', (event) => {
       name = 'saveAs';
     } else if (key === 't') {
       name = 'reopenClosed';
+    } else if (key === 'o') {
+      name = 'toggleOutline';
     } else if (key === '+' || key === '=') {
       name = 'zoomIn';
     }
@@ -1226,6 +1353,7 @@ window.addEventListener('keydown', (event) => {
       '-': 'zoomOut',
       '=': 'zoomIn',
       f: 'find',
+      g: 'goToLine',
       h: 'replace',
       n: 'new',
       o: 'open',

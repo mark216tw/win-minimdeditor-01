@@ -16,6 +16,10 @@ public sealed class AppSettings
 
     public bool SyncScrolling { get; set; } = true;
 
+    public bool AutoSaveEnabled { get; set; }
+
+    public bool OutlinePanelVisible { get; set; }
+
     public int RecentFilesLimit { get; set; } = 20;
 
     public double WindowWidth { get; set; } = 1120;

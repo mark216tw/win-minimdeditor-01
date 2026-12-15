@@ -96,6 +96,37 @@ public sealed partial class EditorHostView : UserControl, IEditorHost
         });
     }
 
+    public Task SyncScrollAsync(string documentId, double scrollLine, double scrollPercent)
+    {
+        if (IsReady)
+        {
+            Post(new
+            {
+                type = "syncScroll",
+                documentId,
+                scrollLine,
+                scrollPercent,
+            });
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task GoToLineAsync(string documentId, int line)
+    {
+        if (IsReady)
+        {
+            Post(new
+            {
+                type = "goToLine",
+                documentId,
+                line,
+            });
+        }
+
+        return Task.CompletedTask;
+    }
+
     public async Task<string> GetContentAsync(string documentId)
     {
         await InitializeAsync();

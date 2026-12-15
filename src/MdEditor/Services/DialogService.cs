@@ -39,6 +39,8 @@ public interface IDialogService
     Task<SaveConflictDecision> ConfirmSaveConflictAsync(string title, string message);
 
     Task ShowMessageAsync(string title, string message);
+
+    Task<int?> PromptGoToLineAsync(int currentLine, int totalLines);
 }
 
 public sealed class DialogService : IDialogService, IDisposable
@@ -181,6 +183,47 @@ public sealed class DialogService : IDialogService, IDisposable
         };
 
         await ShowDialogAsync(dialog);
+    }
+
+    public async Task<int?> PromptGoToLineAsync(int currentLine, int totalLines)
+    {
+        var maxLine = Math.Max(1, totalLines);
+        var clampedCurrent = Math.Clamp(currentLine, 1, maxLine);
+        var input = new NumberBox
+        {
+            Minimum = 1,
+            Maximum = maxLine,
+            Value = clampedCurrent,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+            PlaceholderText = $"1 - {maxLine}",
+        };
+
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"輸入要前往的行號（1 至 {maxLine}）：",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(input);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RequireXamlRoot(),
+            RequestedTheme = ResolveRequestedTheme(),
+            Title = "前往行",
+            Content = panel,
+            PrimaryButtonText = "前往",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        var result = await ShowDialogAsync(dialog);
+        if (result != ContentDialogResult.Primary || double.IsNaN(input.Value))
+        {
+            return null;
+        }
+
+        return Math.Clamp((int)Math.Round(input.Value), 1, maxLine);
     }
 
     public void Dispose()

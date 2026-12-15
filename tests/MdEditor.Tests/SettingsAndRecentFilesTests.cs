@@ -70,6 +70,8 @@ public sealed class SettingsAndRecentFilesTests
         first.Settings.Theme = "Dark";
         first.Settings.WordWrap = false;
         first.Settings.SyncScrolling = false;
+        first.Settings.AutoSaveEnabled = true;
+        first.Settings.OutlinePanelVisible = true;
         await first.SaveAsync();
 
         var second = new SettingsService(temp.DirectoryPath);
@@ -78,6 +80,8 @@ public sealed class SettingsAndRecentFilesTests
         Assert.Equal("Dark", second.Settings.Theme);
         Assert.False(second.Settings.WordWrap);
         Assert.False(second.Settings.SyncScrolling);
+        Assert.True(second.Settings.AutoSaveEnabled);
+        Assert.True(second.Settings.OutlinePanelVisible);
     }
 
     [Fact]

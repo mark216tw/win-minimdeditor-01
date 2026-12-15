@@ -13,7 +13,7 @@ public sealed partial class PreferencesDialog : ContentDialog
     public PreferencesDialog(
         string displayMode,
         string themeColor,
-        bool syncScrolling,
+        bool autoSave,
         bool wordWrap,
         double fontSize,
         string editorFontFamily,
@@ -71,7 +71,7 @@ public sealed partial class PreferencesDialog : ContentDialog
 
         FontFamilyComboBox.SelectedIndex = fontIndex;
 
-        SyncScrollingToggle.IsOn = syncScrolling;
+        AutoSaveToggle.IsOn = autoSave;
         WordWrapToggle.IsOn = wordWrap;
 
         var roundedSize = (int)Math.Clamp(Math.Round(fontSize), 10, 28);
@@ -154,7 +154,7 @@ public sealed partial class PreferencesDialog : ContentDialog
     public string SelectedThemeColor =>
         (ThemeColorComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Sepia";
 
-    public bool SyncScrollingEnabled => SyncScrollingToggle.IsOn;
+    public bool AutoSaveEnabled => AutoSaveToggle.IsOn;
 
     public bool WordWrapEnabled => WordWrapToggle.IsOn;
 

@@ -37,14 +37,15 @@
 
             <StackPanel Spacing="6">
                 <ToggleSwitch
-                    x:Name="SyncScrollingToggle"
-                    Header="同步捲動"
+                    x:Name="AutoSaveToggle"
+                    AutomationProperties.Name="自動儲存"
+                    Header="自動儲存"
                     OffContent="停用"
                     OnContent="啟用" />
 
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="啟用後，在並排檢視中捲動編輯器時，預覽視窗會依區塊行號自動對齊捲動位置。"
+                    Text="啟用後，已有實體檔案且無外部衝突的文件會在停止編輯 1.5 秒後或視窗失焦時自動存檔。"
                     TextWrapping="Wrap" />
             </StackPanel>
 

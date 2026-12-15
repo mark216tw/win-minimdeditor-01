@@ -203,6 +203,22 @@ function buildExtensions() {
         },
       },
       {
+        key: 'Mod-g',
+        preventDefault: true,
+        run: () => {
+          send({ type: 'shortcut', name: 'goToLine' });
+          return true;
+        },
+      },
+      {
+        key: 'Mod-Shift-o',
+        preventDefault: true,
+        run: () => {
+          send({ type: 'shortcut', name: 'toggleOutline' });
+          return true;
+        },
+      },
+      {
         key: 'Escape',
         run: () => {
           if (!activeSearch) {
@@ -465,7 +481,7 @@ function buildExtensions() {
           }
 
           send(message);
-        }, 150);
+        }, getChangeDebounceMs());
 
         if (activeSearch) {
           clearTimeout(searchResultTimer);
@@ -488,6 +504,19 @@ const view = new EditorView({
   }),
   parent: document.getElementById('editor'),
 });
+
+function getChangeDebounceMs() {
+  const length = view.state.doc.length;
+  if (length >= 200000) {
+    return 500;
+  }
+
+  if (length >= 50000) {
+    return 300;
+  }
+
+  return 150;
+}
 
 function sendSelection() {
   const selection = view.state.selection.main;
@@ -571,6 +600,17 @@ function applyScrollPosition(line, percent) {
   const scroller = view.scrollDOM;
   const numericLine = Number(line);
   const numericPercent = Number(percent);
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+
+  if (Number.isFinite(numericPercent) && numericPercent <= 0) {
+    scroller.scrollTop = 0;
+    return;
+  }
+
+  if (Number.isFinite(numericPercent) && numericPercent >= 1) {
+    scroller.scrollTop = max;
+    return;
+  }
 
   if (Number.isFinite(numericLine) && numericLine >= 1) {
     const lineCount = view.state.doc.lines;
@@ -579,16 +619,41 @@ function applyScrollPosition(line, percent) {
     const fraction = Math.max(0, clamped - whole);
     const docLine = view.state.doc.line(whole);
     const block = view.lineBlockAt(docLine.from);
-    const docOffset = Math.max(0, scroller.getBoundingClientRect().top - view.documentTop);
-    const target = scroller.scrollTop + (block.top - docOffset) + (block.height * fraction);
-    scroller.scrollTop = Math.max(0, target);
+    const target = block.top + (block.height * fraction);
+    scroller.scrollTop = Math.max(0, Math.min(max, target));
     return;
   }
 
   if (Number.isFinite(numericPercent) && numericPercent > 0) {
-    const max = scroller.scrollHeight - scroller.clientHeight;
     scroller.scrollTop = max > 0 ? max * Math.min(1, numericPercent) : 0;
   }
+}
+
+function syncScrollPosition(line, percent) {
+  suppressScrollReport = true;
+  clearTimeout(restoreScrollTimer);
+  restoreScrollTimer = setTimeout(() => {
+    suppressScrollReport = false;
+  }, 180);
+  applyScrollPosition(line, percent);
+}
+
+function goToLine(lineNumber) {
+  const numeric = Number(lineNumber);
+  if (!Number.isFinite(numeric)) {
+    return;
+  }
+
+  const lineCount = view.state.doc.lines;
+  const targetLine = Math.max(1, Math.min(lineCount, Math.floor(numeric)));
+  const line = view.state.doc.line(targetLine);
+  view.dispatch({
+    selection: { anchor: line.from },
+    effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 }),
+  });
+  view.focus();
+  sendSelection();
+  sendScroll();
 }
 
 function setContent(text, documentId, scrollLine, scrollPercent) {
@@ -1263,6 +1328,16 @@ window.chrome?.webview?.addEventListener('message', (event) => {
       if (!data.documentId || data.documentId === currentDocumentId) {
         applyScrollPosition(data.scrollLine, data.scrollPercent);
         sendScroll();
+      }
+      break;
+    case 'syncScroll':
+      if (!data.documentId || data.documentId === currentDocumentId) {
+        syncScrollPosition(data.scrollLine, data.scrollPercent);
+      }
+      break;
+    case 'goToLine':
+      if (!data.documentId || data.documentId === currentDocumentId) {
+        goToLine(data.line);
       }
       break;
     case 'focus':

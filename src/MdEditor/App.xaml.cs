@@ -40,6 +40,7 @@ public partial class App : Application
 
         builder.Services.AddSingleton<IFileService, FileService>();
         builder.Services.AddSingleton<IMarkdownRenderer, MarkdownRenderer>();
+        builder.Services.AddSingleton<IMarkdownOutlineExtractor, MarkdownOutlineExtractor>();
         builder.Services.AddSingleton<IFileWatcherService, FileWatcherService>();
         builder.Services.AddSingleton<ISettingsService>(_ => new SettingsService(localDirectory));
         builder.Services.AddSingleton<IRecentFilesService, RecentFilesService>();
@@ -55,6 +56,9 @@ public partial class App : Application
         builder.Services.AddSingleton<MarkdownTranslationExtractor>();
         builder.Services.AddSingleton<ITranslationService, OpenAiCompatibleTranslationService>();
         builder.Services.AddSingleton<IDocumentTranslationService, DocumentTranslationService>();
+        builder.Services.AddSingleton<ThemeController>();
+        builder.Services.AddSingleton<ExportCoordinator>();
+        builder.Services.AddSingleton<TranslationCoordinator>();
         builder.Services.AddSingleton<AutomationExportRunner>();
         builder.Services.AddSingleton<MainViewModel>();
         builder.Services.AddSingleton<MainWindow>();

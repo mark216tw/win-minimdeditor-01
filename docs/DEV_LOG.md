@@ -4,6 +4,74 @@
 
 ---
 
+## 2026-12-15 - v1.6.2
+
+### 目標
+修正並排模式雙向同步捲動時，預覽已回到最上面但編輯器仍停在頂端下方約 12px 的問題。
+
+### 變更
+- `web/editor/src/editor.js`：`applyScrollPosition()` 先處理百分比邊界（`percent <= 0` 回到 `scrollTop = 0`、`percent >= 1` 到底部）；行號定位改用文件座標 `block.top + block.height * fraction`，不再加上目前 `scrollTop` 與 padding 偏移，並限制在可捲動範圍內。
+- 重建 `src/MdEditor/Assets` Web bundle。
+- `Directory.Build.props`：版本升級至 `1.6.2`（`FileVersion` 同步為 `1.6.2.0`）。
+
+### 問題與解法
+- CodeMirror 的 `documentTop` 已包含 `.cm-content` 的 `padding-top: 12px`，原本公式用 `scroller.scrollTop + (block.top - docOffset)` 會多算 12px，讓第 1 行對應到 `scrollTop = 12`；改以文件座標定位後，第 1 行正確對應 `0`。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-15 - v1.6.1
+
+### 目標
+將「同步捲動」從偏好設定移除，改放到「檢視 → 自動換行」下方，並在工具列新增快速切換按鈕，方便在並排檢視時即時開關。
+
+### 變更
+- `src/MdEditor/Views/PreferencesDialog.xaml`、`PreferencesDialog.xaml.cs`、`MainWindow.xaml.cs`：移除偏好設定對話框中的同步捲動開關與相關參數傳遞。
+- `src/MdEditor/ViewModels/MainViewModel.cs`：移除 `ApplyPreferencesAsync` 的 `syncScrolling` 參數；新增 `SetSyncScrollingAsync`、`ToggleSyncScrollingCommand` 與 `SyncScrollingToolTip`，並在 `InitializeAsync` 載入設定後同步通知 `SyncScrollingEnabled`／`SyncScrollingToolTip`／`WordWrapEnabled`。
+- `src/MdEditor/MainWindow.xaml`：於「檢視 (V) → 自動換行」下方新增「同步捲動」`ToggleMenuFlyoutItem`，並於工具列右側新增 `ToggleButton`（搭配 `ToolbarToggleButtonStyle` 與同步圖示）快速切換同步捲動。
+- `Directory.Build.props`：版本升級至 `1.6.1`（`FileVersion` 同步為 `1.6.1.0`）。
+
+### 問題與解法
+- 工具列使用 `ToggleButton` 搭配 `FontIcon`（`&#xE895;`），讓啟用狀態可自動跟隨主題切換前景與強調背景色，確保深淺色與各主題色皆有足夠對比。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-15 - v1.6.0
+
+### 目標
+全面落實 8 項高 ROI 優化：補齊雙向同步捲動、互動式狀態列（編碼／換行／前往行）、分頁拖曳排序、文件大綱側邊欄、選用式自動儲存、預覽區局部 DOM Diff、動態同步與預覽 Debounce，以及漸進式拆分 `MainViewModel`。
+
+### 變更
+- **架構重構**：
+  - 新增 `src/MdEditor/ViewModels/SearchViewModel.cs`：獨立封裝搜尋／取代狀態、防抖與命令。
+  - 新增 `src/MdEditor/Services/ThemeController.cs`、`ExportCoordinator.cs`、`TranslationCoordinator.cs`、`src/MdEditor/Models/ExportBannerState.cs`：從 `MainViewModel` 抽離主題、匯出與整篇翻譯職責，並於 `App.xaml.cs` 註冊 DI。
+- **Web 與同步捲動／效能優化**：
+  - `web/editor/src/editor.js`：新增 `syncScroll`（帶抑制旗標避免回彈）、`goToLine`、快捷鍵 `Ctrl+G`／`Ctrl+Shift+O`，以及依文件長度動態調整變更回報 Debounce（150ms / 300ms / 500ms）。
+  - `web/preview/src/preview.js`：新增頂層區塊級 DOM Diff（`patchContent`，剝除 `data-line` 比對並保留已渲染的圖片、Mermaid SVG、KaTeX 與程式碼高亮節點，同步更新 `data-line`），並補上 `Ctrl+G`／`Ctrl+Shift+O` 快捷鍵轉送；重建 `src/MdEditor/Assets` bundle。
+  - `IEditorHost`、`EditorHostView.xaml.cs`、`MainViewModel.cs`：補齊預覽 → 編輯器雙向同步捲動與依文件長度調整預覽 Debounce（300ms / 450ms / 700ms）。
+- **大綱側邊欄、互動狀態列、分頁拖曳與自動儲存**：
+  - `src/MdEditor.Core/Models/OutlineItem.cs`、`src/MdEditor.Core/Services/MarkdownOutlineExtractor.cs`、`src/MdEditor/Models/OutlineItemViewModel.cs`：以 Markdig AST 擷取標題層級與行號，略過程式碼區塊內 `#`。
+  - `src/MdEditor.Core/Models/AppSettings.cs`、`PreferencesDialog.xaml(.cs)`：新增 `AutoSaveEnabled` 與 `OutlinePanelVisible` 設定。
+  - `DialogService.cs`：新增 `PromptGoToLineAsync` 行號輸入對話框。
+  - `MainWindow.xaml(.cs)`、`MainViewModel.cs`：新增可收合文件大綱側邊欄（`Ctrl+Shift+O`）、狀態列互動按鈕（前往行 `Ctrl+G`、切換編碼、切換 LF／CRLF）、分頁拖曳排序（並自動持久化順序）、以及防衝突自動儲存（停筆 1.5 秒與視窗失焦時靜默存檔）。
+- **測試與版本**：
+  - 新增 `tests/MdEditor.Tests/MarkdownOutlineExtractorTests.cs` 並擴充 `SettingsAndRecentFilesTests.cs`。
+  - `Directory.Build.props`：版本升級至 `1.6.0`（`AssemblyVersion` 與 `FileVersion` 同步更新）。
+
+### 問題與解法
+- `MainWindow.xaml.cs` 訂閱 `Window.Activated` 時 `WindowActivatedEventArgs` 與 `Windows.UI.Core.WindowActivatedEventArgs` 衝突 → 明確指定 `Microsoft.UI.Xaml.WindowActivatedEventArgs`。
+- 同文件編輯時若前面增刪行數會導致後方所有區塊的 `data-line` 遞增而讓 DOM diff 全部 miss → 改以剝除 `data-line` 後的原始 HTML 簽章比對，命中時僅就地同步 `data-line` 屬性。
+
+### 待辦／已知限制
+- 尚未實測 Windows 10 1809 與 ARM64 實機。
+
+---
+
 ## 2026-12-15 - v1.5.4
 
 ### 目標

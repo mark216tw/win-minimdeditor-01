@@ -36,6 +36,10 @@ public interface IEditorHost
 
     Task RestoreScrollAsync(string documentId, double scrollLine, double scrollPercent);
 
+    Task SyncScrollAsync(string documentId, double scrollLine, double scrollPercent);
+
+    Task GoToLineAsync(string documentId, int line);
+
     Task<string> GetContentAsync(string documentId);
 
     Task DisposeDocumentAsync(string documentId);

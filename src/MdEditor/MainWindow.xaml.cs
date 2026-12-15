@@ -80,9 +80,11 @@ public sealed partial class MainWindow : Window
         ExportBar.Closed += (_, _) => ViewModel.IsExportSuccessVisible = false;
         AppWindow.Closing += OnAppWindowClosing;
         AppWindow.Changed += OnAppWindowChanged;
+        Activated += OnWindowActivated;
         _uiSettings.ColorValuesChanged += OnSystemColorValuesChanged;
         Closed += (_, _) =>
         {
+            Activated -= OnWindowActivated;
             _uiSettings.ColorValuesChanged -= OnSystemColorValuesChanged;
             AppWindow.Changed -= OnAppWindowChanged;
             ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -589,7 +591,7 @@ public sealed partial class MainWindow : Window
         var dialog = new PreferencesDialog(
             originalTheme,
             originalThemeColor,
-            ViewModel.SyncScrollingEnabled,
+            ViewModel.AutoSaveEnabled,
             ViewModel.WordWrapEnabled,
             ViewModel.EditorFontSize,
             ViewModel.EditorFontFamily,
@@ -658,7 +660,7 @@ public sealed partial class MainWindow : Window
         await ViewModel.ApplyPreferencesAsync(
             dialog.SelectedDisplayMode,
             dialog.SelectedThemeColor,
-            dialog.SyncScrollingEnabled,
+            dialog.AutoSaveEnabled,
             dialog.WordWrapEnabled,
             dialog.SelectedFontFamily,
             dialog.SelectedFontSize);
@@ -1055,7 +1057,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ViewModel.OpenFindCommand.Execute(null);
+        ViewModel.Search.OpenFindCommand.Execute(null);
     }
 
     private void ReplaceAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1065,7 +1067,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ViewModel.OpenReplaceCommand.Execute(null);
+        ViewModel.Search.OpenReplaceCommand.Execute(null);
     }
 
     private void FindNextAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1075,7 +1077,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ViewModel.FindNextCommand.Execute(null);
+        ViewModel.Search.FindNextCommand.Execute(null);
     }
 
     private void FindPreviousAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1085,7 +1087,43 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        ViewModel.FindPreviousCommand.Execute(null);
+        ViewModel.Search.FindPreviousCommand.Execute(null);
+    }
+
+    private void GoToLineAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (HandleAccelerator(args))
+        {
+            return;
+        }
+
+        ViewModel.GoToLineCommand.Execute(null);
+    }
+
+    private void ToggleOutlineAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (HandleAccelerator(args))
+        {
+            return;
+        }
+
+        ViewModel.ToggleOutlineCommand.Execute(null);
+    }
+
+    private void OutlineList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is OutlineItemViewModel item)
+        {
+            _ = ViewModel.NavigateToOutlineItemAsync(item);
+        }
+    }
+
+    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+        {
+            _ = ViewModel.AutoSaveOnDeactivatedAsync();
+        }
     }
 
     private void SearchBar_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -1093,7 +1131,7 @@ public sealed partial class MainWindow : Window
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
-            ViewModel.CloseSearchCommand.Execute(null);
+            ViewModel.Search.CloseCommand.Execute(null);
             return;
         }
 
@@ -1108,15 +1146,15 @@ public sealed partial class MainWindow : Window
             {
                 case VirtualKey.C:
                     e.Handled = true;
-                    ViewModel.ToggleSearchCaseSensitiveCommand.Execute(null);
+                    ViewModel.Search.ToggleCaseSensitiveCommand.Execute(null);
                     break;
                 case VirtualKey.W:
                     e.Handled = true;
-                    ViewModel.ToggleSearchWholeWordCommand.Execute(null);
+                    ViewModel.Search.ToggleWholeWordCommand.Execute(null);
                     break;
                 case VirtualKey.R:
                     e.Handled = true;
-                    ViewModel.ToggleSearchUseRegexCommand.Execute(null);
+                    ViewModel.Search.ToggleUseRegexCommand.Execute(null);
                     break;
             }
         }
@@ -1134,11 +1172,11 @@ public sealed partial class MainWindow : Window
             .HasFlag(CoreVirtualKeyStates.Down);
         if (shiftDown)
         {
-            ViewModel.FindPreviousCommand.Execute(null);
+            ViewModel.Search.FindPreviousCommand.Execute(null);
         }
         else
         {
-            ViewModel.FindNextCommand.Execute(null);
+            ViewModel.Search.FindNextCommand.Execute(null);
         }
     }
 
@@ -1157,11 +1195,11 @@ public sealed partial class MainWindow : Window
 
         if (ctrlDown && altDown)
         {
-            ViewModel.ReplaceAllCommand.Execute(null);
+            ViewModel.Search.ReplaceAllCommand.Execute(null);
         }
         else
         {
-            ViewModel.ReplaceNextCommand.Execute(null);
+            ViewModel.Search.ReplaceNextCommand.Execute(null);
         }
     }
 

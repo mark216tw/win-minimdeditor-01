@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Diagnostics;
+using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -12,36 +13,32 @@ using VibeCode.MdEditor.Core.Services;
 using VibeCode.MdEditor.Models;
 using VibeCode.MdEditor.Services;
 using VibeCode.MdEditor.Views;
-using Windows.Storage;
 using Windows.System;
-using Windows.UI.ViewManagement;
 
 namespace VibeCode.MdEditor.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private const int MaxClosedDocuments = 10;
-    private const int ExportBannerAutoHideMilliseconds = 6000;
-    private const string NeutralExportTheme = "light";
 
     private readonly IFileService _fileService;
     private readonly IMarkdownRenderer _markdownRenderer;
+    private readonly IMarkdownOutlineExtractor _outlineExtractor;
     private readonly IRecentFilesService _recentFiles;
     private readonly ISessionDraftService _sessionDrafts;
     private readonly ISettingsService _settings;
     private readonly IFileWatcherService _fileWatcher;
-    private readonly IDocxExportService _docxExport;
-    private readonly IHtmlExportService _htmlExport;
     private readonly ILineDiffService _lineDiff;
     private readonly IDialogService _dialogs;
     private readonly IUiDispatcher _dispatcher;
-    private readonly IDocumentTranslationService _documentTranslation;
+    private readonly ThemeController _themeController;
+    private readonly ExportCoordinator _exportCoordinator;
+    private readonly TranslationCoordinator _translationCoordinator;
     private readonly ILogger<MainViewModel> _logger;
     private readonly Dictionary<string, DateTimeOffset> _watcherSuppression = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pendingRestorePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ClosedDocumentSnapshot> _closedDocuments = [];
     private readonly SemaphoreSlim _documentSwitchLock = new(1, 1);
-    private readonly UISettings _uiSettings = new();
 
     private double _lastSyncedScrollPercent = double.NaN;
     private double _lastSyncedScrollLine = double.NaN;
@@ -50,64 +47,67 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private IPreviewHost? _preview;
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _draftSaveCancellation;
+    private CancellationTokenSource? _autoSaveCancellation;
+    private CancellationTokenSource? _outlineCancellation;
     private CancellationTokenSource? _statsCancellation;
     private CancellationTokenSource? _fontSizeSaveCancellation;
-    private CancellationTokenSource? _translationCancellation;
-    private CancellationTokenSource? _searchCancellation;
-    private CancellationTokenSource? _exportBannerCancellation;
     private Task? _sessionRestoreTask;
     private TaskCompletionSource? _sessionRestoreCompletion;
     private long _previewRenderGeneration;
+    private int _currentCursorLine = 1;
     private string? _lastPreviewDocumentId;
     private string? _lastPreviewText;
     private string? _lastPreviewDirectory;
-    private string? _lastExportPath;
     private bool _isLoadingDocument;
     private bool _isRestoringSession;
     private bool _isClosing;
-    private bool _isExportingPdf;
-    private bool _isExportingHtml;
     private bool _activeDocumentTextStale;
     private int _untitledCounter;
-    private string _currentTheme = "light";
-    private string _activeDisplayMode = "System";
-    private string _activeThemeColor = "Sepia";
     private bool _disposed;
 
     public MainViewModel(
         IFileService fileService,
         IMarkdownRenderer markdownRenderer,
+        IMarkdownOutlineExtractor outlineExtractor,
         IRecentFilesService recentFiles,
         ISessionDraftService sessionDrafts,
         ISettingsService settings,
         IFileWatcherService fileWatcher,
-        IDocxExportService docxExport,
-        IHtmlExportService htmlExport,
         ILineDiffService lineDiff,
         IDialogService dialogs,
         IUiDispatcher dispatcher,
-        IDocumentTranslationService documentTranslation,
+        ThemeController themeController,
+        ExportCoordinator exportCoordinator,
+        TranslationCoordinator translationCoordinator,
         ILogger<MainViewModel> logger)
     {
         _fileService = fileService;
         _markdownRenderer = markdownRenderer;
+        _outlineExtractor = outlineExtractor;
         _recentFiles = recentFiles;
         _sessionDrafts = sessionDrafts;
         _settings = settings;
         _fileWatcher = fileWatcher;
-        _docxExport = docxExport;
-        _htmlExport = htmlExport;
         _lineDiff = lineDiff;
         _dialogs = dialogs;
         _dispatcher = dispatcher;
-        _documentTranslation = documentTranslation;
+        _themeController = themeController;
+        _exportCoordinator = exportCoordinator;
+        _translationCoordinator = translationCoordinator;
         _logger = logger;
+        Search = new SearchViewModel(logger);
+
         _fileWatcher.FileChanged += OnFileChanged;
+        _themeController.ThemeChanged += OnThemeControllerThemeChanged;
+        _exportCoordinator.BannerChanged += OnExportBannerChanged;
+        Search.FocusRequested += OnSearchFocusRequested;
+        Documents.CollectionChanged += OnDocumentsCollectionChanged;
 
         ViewMode = EditorViewMode.Split;
         ExternalChangeMessage = string.Empty;
         ExternalChangeActionText = "重新載入";
         ErrorMessage = string.Empty;
+        ExportSuccessMessage = string.Empty;
         BusyText = string.Empty;
         StatusText = "就緒";
         CursorText = "行 1，欄 1";
@@ -119,9 +119,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         FilePathText = "尚未開啟檔案";
     }
 
+    public SearchViewModel Search { get; }
+
     public ObservableCollection<DocumentViewModel> Documents { get; } = [];
 
+    public ObservableCollection<OutlineItemViewModel> OutlineItems { get; } = [];
+
     public ObservableCollection<RecentFileEntry> RecentFiles => _recentFiles.Items;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutlinePanelVisibility))]
+    public partial bool IsOutlineOpen { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutlineEmptyVisibility))]
+    public partial bool HasOutlineItems { get; set; }
+
+    public Visibility OutlinePanelVisibility => IsOutlineOpen ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility OutlineEmptyVisibility => HasOutlineItems ? Visibility.Collapsed : Visibility.Visible;
 
     [ObservableProperty]
     public partial DocumentViewModel? ActiveDocument { get; set; }
@@ -130,73 +146,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ViewModeLabel))]
     [NotifyPropertyChangedFor(nameof(ViewModeButtonText))]
     [NotifyPropertyChangedFor(nameof(ViewModeToolTip))]
-    [NotifyPropertyChangedFor(nameof(CanReplace))]
-    [NotifyPropertyChangedFor(nameof(IsReplaceInputEnabled))]
-    [NotifyPropertyChangedFor(nameof(PreviewReplaceHintVisibility))]
     public partial EditorViewMode ViewMode { get; set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SearchBarVisibility))]
-    [NotifyPropertyChangedFor(nameof(ReplaceRowVisibility))]
-    public partial bool IsSearchOpen { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ReplaceRowVisibility))]
-    [NotifyPropertyChangedFor(nameof(ReplaceToggleGlyph))]
-    public partial bool IsReplaceVisible { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SearchMatchText))]
-    [NotifyPropertyChangedFor(nameof(CanReplace))]
-    public partial string SearchQuery { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial string ReplaceText { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial bool SearchCaseSensitive { get; set; }
-
-    [ObservableProperty]
-    public partial bool SearchWholeWord { get; set; }
-
-    [ObservableProperty]
-    public partial bool SearchUseRegex { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SearchMatchText))]
-    public partial int SearchCurrentIndex { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SearchMatchText))]
-    [NotifyPropertyChangedFor(nameof(HasSearchMatches))]
-    [NotifyPropertyChangedFor(nameof(CanReplace))]
-    public partial int SearchTotalCount { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SearchMatchText))]
-    [NotifyPropertyChangedFor(nameof(HasSearchMatches))]
-    [NotifyPropertyChangedFor(nameof(CanReplace))]
-    public partial bool IsSearchRegexValid { get; set; } = true;
-
-    public Visibility SearchBarVisibility => IsSearchOpen ? Visibility.Visible : Visibility.Collapsed;
-
-    public Visibility ReplaceRowVisibility => IsSearchOpen && IsReplaceVisible ? Visibility.Visible : Visibility.Collapsed;
-
-    public Visibility PreviewReplaceHintVisibility => ViewMode == EditorViewMode.Preview ? Visibility.Visible : Visibility.Collapsed;
-
-    public string ReplaceToggleGlyph => IsReplaceVisible ? "\uE70D" : "\uE76C";
-
-    public bool HasSearchMatches => IsSearchRegexValid && SearchTotalCount > 0;
-
-    public bool IsReplaceInputEnabled => ViewMode != EditorViewMode.Preview;
-
-    public bool CanReplace => IsReplaceInputEnabled && HasSearchMatches && !string.IsNullOrEmpty(SearchQuery);
-
-    public string SearchMatchText => SearchStatusFormatter.FormatMatchStatus(
-        SearchQuery,
-        SearchCurrentIndex,
-        SearchTotalCount,
-        IsSearchRegexValid);
+    partial void OnViewModeChanged(EditorViewMode value)
+    {
+        Search.NotifyViewModeChanged();
+    }
 
     [ObservableProperty]
     public partial bool IsExternalChangeVisible { get; set; }
@@ -276,6 +231,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public bool SyncScrollingEnabled => _settings.Settings.SyncScrolling;
 
+    public string SyncScrollingToolTip => SyncScrollingEnabled
+        ? "同步捲動：已啟用（點擊停用）"
+        : "同步捲動：已停用（點擊啟用）";
+
+    public bool AutoSaveEnabled => _settings.Settings.AutoSaveEnabled;
+
     public bool WordWrapEnabled => _settings.Settings.WordWrap;
 
     public string EditorFontFamily => _settings.Settings.EditorFontFamily;
@@ -294,6 +255,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _editor = editor;
         _preview = preview;
+        _themeController.AttachHosts(editor, preview);
+        Search.Attach(editor, preview, () => ViewMode, () => ActiveDocument?.Id, () => _isClosing);
 
         editor.ContentChanged += OnEditorContentChanged;
         editor.SelectionChanged += OnEditorSelectionChanged;
@@ -301,13 +264,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         editor.ShortcutRequested += OnShortcutRequested;
         editor.FontSizeChanged += OnEditorFontSizeChanged;
         editor.ImagePasted += OnEditorImagePasted;
-        editor.SearchResultChanged += OnEditorSearchResultChanged;
         preview.LinkRequested += OnPreviewLinkRequested;
         preview.ShortcutRequested += OnShortcutRequested;
         preview.FontSizeChanged += OnPreviewFontSizeChanged;
         preview.TaskToggled += OnPreviewTaskToggled;
         preview.ScrollChanged += OnPreviewScrollChanged;
-        preview.SearchResultChanged += OnPreviewSearchResultChanged;
 
         if (!_settings.IsLoaded)
         {
@@ -315,13 +276,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         ViewMode = ParseViewMode(_settings.Settings.ViewMode);
+        IsOutlineOpen = _settings.Settings.OutlinePanelVisible;
+        OnPropertyChanged(nameof(SyncScrollingEnabled));
+        OnPropertyChanged(nameof(SyncScrollingToolTip));
+        OnPropertyChanged(nameof(WordWrapEnabled));
 
         await editor.SetIncludeTextInChangeAsync(ViewMode != EditorViewMode.Edit);
         await editor.SetWordWrapAsync(_settings.Settings.WordWrap);
         await editor.SetFontFamilyAsync(_settings.Settings.EditorFontFamily);
         await editor.SetFontSizeAsync(_settings.Settings.EditorFontSize);
         await preview.SetFontSizeAsync(_settings.Settings.EditorFontSize);
-        await ApplyThemeAsync(_settings.Settings.Theme, _settings.Settings.ThemeColor, save: false);
+        await _themeController.ApplyAsync(_settings.Settings.Theme, _settings.Settings.ThemeColor, save: false);
 
         var editorInitTask = editor.InitializeAsync();
         var sessionLoadTask = LoadSessionDraftAsync();
@@ -421,56 +386,39 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         await _settings.SaveAsync();
-        await ApplyThemeAsync(_settings.Settings.Theme, _settings.Settings.ThemeColor, save: false);
+        await _themeController.ApplyAsync(_settings.Settings.Theme, _settings.Settings.ThemeColor, save: false);
         OnPropertyChanged(nameof(CurrentTheme));
         OnPropertyChanged(nameof(CurrentThemeColor));
     }
 
     public Task PreviewThemeAsync(string displayMode, string themeColor)
     {
-        return ApplyThemeAsync(displayMode, themeColor, save: false);
+        return _themeController.PreviewAsync(displayMode, themeColor);
     }
 
-    public async Task RefreshSystemThemeAsync()
+    public Task RefreshSystemThemeAsync()
     {
-        if (!string.Equals(_activeDisplayMode, "System", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        var resolved = AppThemeCatalog.Resolve("System", _activeThemeColor, IsSystemDark());
-        if (string.Equals(resolved.WebTheme, _currentTheme, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        await ApplyThemeAsync(_activeDisplayMode, _activeThemeColor, save: false);
-    }
-
-    private bool IsSystemDark()
-    {
-        var background = _uiSettings.GetColorValue(UIColorType.Background);
-        return background.R + background.G + background.B < 384;
+        return _themeController.RefreshSystemThemeAsync();
     }
 
     public async Task ApplyPreferencesAsync(
         string theme,
         string themeColor,
-        bool syncScrolling,
+        bool autoSave,
         bool wordWrap,
         string fontFamily,
         double fontSize)
     {
         _settings.Settings.Theme = theme;
         _settings.Settings.ThemeColor = themeColor;
-        _settings.Settings.SyncScrolling = syncScrolling;
+        _settings.Settings.AutoSaveEnabled = autoSave;
         _settings.Settings.WordWrap = wordWrap;
         _settings.Settings.EditorFontFamily = string.IsNullOrWhiteSpace(fontFamily)
             ? "Cascadia Mono"
             : fontFamily.Trim();
         _settings.Settings.EditorFontSize = Math.Clamp(fontSize, 10, 28);
         await _settings.SaveAsync();
-        await ApplyThemeAsync(theme, themeColor, save: false);
+        await _themeController.ApplyAsync(theme, themeColor, save: false);
 
         if (_editor is not null)
         {
@@ -486,7 +434,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(CurrentTheme));
         OnPropertyChanged(nameof(CurrentThemeColor));
-        OnPropertyChanged(nameof(SyncScrollingEnabled));
+        OnPropertyChanged(nameof(AutoSaveEnabled));
         OnPropertyChanged(nameof(WordWrapEnabled));
         OnPropertyChanged(nameof(EditorFontFamily));
         OnPropertyChanged(nameof(EditorFontSize));
@@ -517,6 +465,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(WordWrapEnabled));
         StatusText = enabled ? "已啟用自動換行" : "已停用自動換行";
+    }
+
+    public async Task SetSyncScrollingAsync(bool enabled)
+    {
+        _settings.Settings.SyncScrolling = enabled;
+        await _settings.SaveAsync();
+
+        OnPropertyChanged(nameof(SyncScrollingEnabled));
+        OnPropertyChanged(nameof(SyncScrollingToolTip));
+        StatusText = enabled ? "已啟用同步捲動" : "已停用同步捲動";
     }
 
     public async Task SetFontSizeAsync(double size)
@@ -1078,77 +1036,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task ExportPdfAsync()
     {
         var document = ActiveDocument;
-        if (document is null || _preview is null || _isExportingPdf || _isExportingHtml)
+        if (document is null || _preview is null)
         {
             return;
         }
 
-        _isExportingPdf = true;
-        IsExportSuccessVisible = false;
-        SetBusy(true, "正在匯出 PDF...");
-
-        var previousViewMode = ViewMode;
-        var switchedViewMode = false;
-        var themeOverridden = false;
-
-        try
-        {
-            await FlushEditorAsync();
-
-            var suggestedName = Path.GetFileNameWithoutExtension(document.Title);
-            var path = await _dialogs.PickSaveFileAsync(suggestedName, "PDF 檔案", ".pdf");
-            if (string.IsNullOrEmpty(path))
-            {
-                return;
-            }
-
-            if (ViewMode == EditorViewMode.Edit)
-            {
-                ViewMode = EditorViewMode.Preview;
-                switchedViewMode = true;
-            }
-
-            await _preview.InitializeAsync();
-            _previewCancellation?.Cancel();
-
-            themeOverridden = true;
-            var rendered = await RenderPreviewNowAsync(
-                document,
-                force: true,
-                themeOverride: NeutralExportTheme);
-            if (!rendered)
-            {
-                throw new InvalidOperationException("預覽尚未就緒，無法匯出 PDF。");
-            }
-
-            await _preview.PrintToPdfAsync(path);
-            ShowExportSuccess("PDF", path);
-        }
-        catch (Exception ex)
-        {
-            ShowError("匯出 PDF 失敗", ex.Message);
-        }
-        finally
-        {
-            if (themeOverridden)
-            {
-                try
-                {
-                    await _preview.SetThemeAsync(_currentTheme);
-                }
-                catch (Exception)
-                {
-                }
-            }
-
-            if (switchedViewMode)
-            {
-                ViewMode = previousViewMode;
-            }
-
-            _isExportingPdf = false;
-            SetBusy(false, string.Empty);
-        }
+        await _exportCoordinator.ExportPdfAsync(
+            document,
+            _preview,
+            FlushEditorAsync,
+            () => _previewCancellation?.Cancel(),
+            () => ViewMode,
+            mode => ViewMode = mode,
+            (doc, force, themeOverride) => RenderPreviewNowAsync(doc, force, themeOverride),
+            () => _themeController.CurrentWebTheme,
+            SetBusy,
+            ShowError);
     }
 
     [RelayCommand]
@@ -1160,150 +1063,43 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        IsExportSuccessVisible = false;
-        SetBusy(true, "正在匯出 Word...");
-
-        try
-        {
-            await FlushEditorAsync();
-
-            var suggestedName = Path.GetFileNameWithoutExtension(document.Title);
-            var path = await _dialogs.PickSaveFileAsync(suggestedName, "Word 文件", ".docx");
-            if (string.IsNullOrEmpty(path))
-            {
-                return;
-            }
-
-            await _docxExport.ExportAsync(
-                document.Text,
-                path,
-                string.IsNullOrEmpty(document.FileDirectory) ? null : document.FileDirectory);
-            ShowExportSuccess("Word", path);
-        }
-        catch (Exception ex)
-        {
-            ShowError("匯出 Word 失敗", ex.Message);
-        }
-        finally
-        {
-            SetBusy(false, string.Empty);
-        }
+        await _exportCoordinator.ExportWordAsync(
+            document,
+            FlushEditorAsync,
+            SetBusy,
+            ShowError);
     }
 
     [RelayCommand]
     private async Task ExportHtmlAsync()
     {
         var document = ActiveDocument;
-        if (document is null || _preview is null || _isExportingHtml || _isExportingPdf)
+        if (document is null || _preview is null)
         {
             return;
         }
 
-        _isExportingHtml = true;
-        IsExportSuccessVisible = false;
-        SetBusy(true, "正在匯出 HTML...");
-        var themeOverridden = false;
-
-        try
-        {
-            await FlushEditorAsync();
-            _previewCancellation?.Cancel();
-
-            var suggestedName = Path.GetFileNameWithoutExtension(document.Title);
-            var path = await _dialogs.PickSaveFileAsync(suggestedName, "HTML 檔案", ".html");
-            if (string.IsNullOrEmpty(path))
-            {
-                return;
-            }
-
-            themeOverridden = true;
-            var rendered = await RenderPreviewNowAsync(
-                document,
-                force: true,
-                themeOverride: NeutralExportTheme);
-            if (!rendered)
-            {
-                throw new InvalidOperationException("預覽尚未就緒，無法匯出 HTML。");
-            }
-
-            var contentHtml = await _preview.GetRenderedHtmlAsync();
-            var directory = string.IsNullOrEmpty(document.FileDirectory) ? null : document.FileDirectory;
-
-            await _htmlExport.ExportAsync(
-                contentHtml,
-                document.Title,
-                directory,
-                path);
-
-            ShowExportSuccess("HTML", path);
-        }
-        catch (Exception ex)
-        {
-            ShowError("匯出 HTML 失敗", ex.Message);
-        }
-        finally
-        {
-            if (themeOverridden)
-            {
-                try
-                {
-                    await _preview.SetThemeAsync(_currentTheme);
-                }
-                catch (Exception)
-                {
-                }
-            }
-
-            _isExportingHtml = false;
-            SetBusy(false, string.Empty);
-        }
+        await _exportCoordinator.ExportHtmlAsync(
+            document,
+            _preview,
+            FlushEditorAsync,
+            () => _previewCancellation?.Cancel(),
+            (doc, force, themeOverride) => RenderPreviewNowAsync(doc, force, themeOverride),
+            () => _themeController.CurrentWebTheme,
+            SetBusy,
+            ShowError);
     }
 
     [RelayCommand]
-    private async Task OpenExportedFileAsync()
+    private Task OpenExportedFileAsync()
     {
-        var path = _lastExportPath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            ShowError("無法開啟匯出檔案", "找不到匯出檔案。");
-            return;
-        }
-
-        try
-        {
-            var file = await StorageFile.GetFileFromPathAsync(path);
-            if (!await Launcher.LaunchFileAsync(file))
-            {
-                ShowError("無法開啟匯出檔案", "系統沒有可開啟此檔案的應用程式。");
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowError("無法開啟匯出檔案", ex.Message);
-        }
+        return _exportCoordinator.OpenLastExportedFileAsync(ShowError);
     }
 
     [RelayCommand]
     private void RevealExportedFile()
     {
-        var path = _lastExportPath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            ShowError("無法顯示匯出檔案", "找不到匯出檔案。");
-            return;
-        }
-
-        try
-        {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
-            {
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            ShowError("無法顯示匯出檔案", ex.Message);
-        }
+        _exportCoordinator.RevealLastExportedFile(ShowError);
     }
 
     [RelayCommand]
@@ -1381,6 +1177,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private Task ToggleSyncScrollingAsync()
+    {
+        return SetSyncScrollingAsync(!_settings.Settings.SyncScrolling);
+    }
+
+    [RelayCommand]
     private Task ZoomInAsync()
     {
         return AdjustFontSizeAsync(1);
@@ -1401,7 +1203,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SetViewModeAsync(string? mode)
     {
-        if (_isExportingPdf || _isExportingHtml || !Enum.TryParse<EditorViewMode>(mode, ignoreCase: true, out var viewMode))
+        if (_exportCoordinator.IsExporting || !Enum.TryParse<EditorViewMode>(mode, ignoreCase: true, out var viewMode))
         {
             return;
         }
@@ -1432,390 +1234,356 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await _editor.FocusAsync();
         }
 
-        if (IsSearchOpen)
-        {
-            await ApplySearchAsync(jumpToMatch: false);
-        }
-    }
-
-    partial void OnSearchQueryChanged(string value)
-    {
-        if (IsSearchOpen)
-        {
-            ScheduleSearch(jumpToMatch: true);
-        }
-    }
-
-    partial void OnSearchCaseSensitiveChanged(bool value)
-    {
-        if (IsSearchOpen)
-        {
-            _ = ApplySearchAsync(jumpToMatch: true);
-        }
-    }
-
-    partial void OnSearchWholeWordChanged(bool value)
-    {
-        if (IsSearchOpen)
-        {
-            _ = ApplySearchAsync(jumpToMatch: true);
-        }
-    }
-
-    partial void OnSearchUseRegexChanged(bool value)
-    {
-        if (IsSearchOpen)
-        {
-            _ = ApplySearchAsync(jumpToMatch: true);
-        }
+        await Search.ReapplyIfOpenAsync(jumpToMatch: false);
     }
 
     [RelayCommand]
-    private async Task OpenFindAsync()
+    private async Task ToggleOutlineAsync()
     {
-        if (_isClosing)
+        IsOutlineOpen = !IsOutlineOpen;
+        _settings.Settings.OutlinePanelVisible = IsOutlineOpen;
+        await _settings.SaveAsync();
+
+        if (IsOutlineOpen)
         {
-            return;
-        }
-
-        IsSearchOpen = true;
-        var selected = await TryGetSelectedTextAsync();
-        if (!string.IsNullOrEmpty(selected))
-        {
-            SearchQuery = selected;
-        }
-        else if (!string.IsNullOrEmpty(SearchQuery))
-        {
-            await ApplySearchAsync(jumpToMatch: false);
-        }
-
-        SearchFocusRequested?.Invoke(this, false);
-    }
-
-    [RelayCommand]
-    private async Task OpenReplaceAsync()
-    {
-        if (_isClosing)
-        {
-            return;
-        }
-
-        IsSearchOpen = true;
-        IsReplaceVisible = true;
-        var selected = await TryGetSelectedTextAsync();
-        if (!string.IsNullOrEmpty(selected))
-        {
-            SearchQuery = selected;
-        }
-        else if (!string.IsNullOrEmpty(SearchQuery))
-        {
-            await ApplySearchAsync(jumpToMatch: false);
-        }
-
-        SearchFocusRequested?.Invoke(this, !string.IsNullOrEmpty(SearchQuery));
-    }
-
-    [RelayCommand]
-    private void ToggleReplaceVisibility()
-    {
-        IsReplaceVisible = !IsReplaceVisible;
-        if (IsReplaceVisible && IsSearchOpen)
-        {
-            SearchFocusRequested?.Invoke(this, !string.IsNullOrEmpty(SearchQuery));
-        }
-    }
-
-    [RelayCommand]
-    private void ToggleSearchCaseSensitive()
-    {
-        SearchCaseSensitive = !SearchCaseSensitive;
-    }
-
-    [RelayCommand]
-    private void ToggleSearchWholeWord()
-    {
-        SearchWholeWord = !SearchWholeWord;
-    }
-
-    [RelayCommand]
-    private void ToggleSearchUseRegex()
-    {
-        SearchUseRegex = !SearchUseRegex;
-    }
-
-    [RelayCommand]
-    private async Task CloseSearchAsync()
-    {
-        if (!IsSearchOpen)
-        {
-            return;
-        }
-
-        CancelPendingSearch();
-        IsSearchOpen = false;
-        SearchCurrentIndex = 0;
-        SearchTotalCount = 0;
-        IsSearchRegexValid = true;
-
-        if (_editor is not null)
-        {
-            await _editor.ClearSearchAsync();
-        }
-
-        if (_preview is not null)
-        {
-            await _preview.ClearSearchAsync();
-        }
-
-        if (ViewMode == EditorViewMode.Preview)
-        {
-            if (_preview is not null)
+            if (_activeDocumentTextStale)
             {
-                await _preview.FocusAsync();
-            }
-        }
-        else if (_editor is not null)
-        {
-            await _editor.FocusAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task FindNextAsync()
-    {
-        if (_isClosing)
-        {
-            return;
-        }
-
-        if (!IsSearchOpen)
-        {
-            if (string.IsNullOrEmpty(SearchQuery))
-            {
-                await OpenFindAsync();
-                return;
+                await FlushEditorAsync();
             }
 
-            IsSearchOpen = true;
-            await ApplySearchAsync(jumpToMatch: true);
+            ScheduleOutlineUpdate(ActiveDocument, immediate: true);
+        }
+    }
+
+    public async Task NavigateToOutlineItemAsync(OutlineItemViewModel? item)
+    {
+        var document = ActiveDocument;
+        if (item is null || document is null)
+        {
             return;
         }
 
-        if (string.IsNullOrEmpty(SearchQuery))
+        await NavigateToLineAsync(document, item.LineNumber);
+    }
+
+    [RelayCommand]
+    private async Task GoToLineAsync()
+    {
+        var document = ActiveDocument;
+        if (document is null || _isClosing)
         {
-            SearchFocusRequested?.Invoke(this, false);
             return;
         }
 
-        if (ViewMode == EditorViewMode.Preview)
+        await FlushEditorAsync();
+        var totalLines = CountLines(document.Text);
+        var targetLine = await _dialogs.PromptGoToLineAsync(_currentCursorLine, totalLines);
+        if (targetLine is null)
         {
-            if (_preview is not null)
-            {
-                await _preview.FindNextAsync();
-            }
+            return;
         }
-        else if (_editor is not null)
+
+        await NavigateToLineAsync(document, targetLine.Value);
+    }
+
+    private async Task NavigateToLineAsync(DocumentViewModel document, int lineNumber)
+    {
+        var totalLines = Math.Max(1, CountLines(document.Text));
+        var clampedLine = Math.Clamp(lineNumber, 1, totalLines);
+        var approxPercent = totalLines <= 1 ? 0 : (double)(clampedLine - 1) / (totalLines - 1);
+
+        if (ViewMode != EditorViewMode.Preview && _editor is not null)
         {
-            await _editor.FindNextAsync();
+            await _editor.GoToLineAsync(document.Id, clampedLine);
+        }
+
+        if (ViewMode != EditorViewMode.Edit && _preview is not null)
+        {
+            document.PreviewScrollLine = clampedLine;
+            document.PreviewScrollPercent = approxPercent;
+            await _preview.SetScrollPercentAsync(approxPercent, clampedLine, document.Id);
         }
     }
 
     [RelayCommand]
-    private async Task FindPreviousAsync()
+    private void SetLineEnding(string? lineEnding)
     {
-        if (_isClosing)
+        var document = ActiveDocument;
+        if (document is null || string.IsNullOrWhiteSpace(lineEnding))
         {
             return;
         }
 
-        if (!IsSearchOpen)
+        var normalized = lineEnding.Equals("CRLF", StringComparison.OrdinalIgnoreCase) ? "CRLF" : "LF";
+        if (string.Equals(document.LineEnding, normalized, StringComparison.Ordinal))
         {
-            if (string.IsNullOrEmpty(SearchQuery))
-            {
-                await OpenFindAsync();
-                return;
-            }
-
-            IsSearchOpen = true;
-            await ApplySearchAsync(jumpToMatch: true);
             return;
         }
 
-        if (string.IsNullOrEmpty(SearchQuery))
-        {
-            SearchFocusRequested?.Invoke(this, false);
-            return;
-        }
-
-        if (ViewMode == EditorViewMode.Preview)
-        {
-            if (_preview is not null)
-            {
-                await _preview.FindPreviousAsync();
-            }
-        }
-        else if (_editor is not null)
-        {
-            await _editor.FindPreviousAsync();
-        }
+        document.LineEnding = normalized;
+        document.IsDirty = true;
+        document.Revision++;
+        UpdateStatus();
+        ScheduleDraftSave();
+        ScheduleAutoSave();
+        StatusText = $"換行格式已設為 {normalized}";
     }
 
     [RelayCommand]
-    private async Task ReplaceNextAsync()
+    private void SetEncoding(string? encodingKey)
     {
-        if (_isClosing || !CanReplace || _editor is null)
+        var document = ActiveDocument;
+        if (document is null || string.IsNullOrWhiteSpace(encodingKey))
         {
             return;
         }
 
-        await _editor.ReplaceNextAsync(ReplaceText);
-    }
+        (string Name, int CodePage, bool HasBom) target = encodingKey switch
+        {
+            "UTF-8" => ("UTF-8", Encoding.UTF8.CodePage, false),
+            "UTF-8-BOM" => ("UTF-8", Encoding.UTF8.CodePage, true),
+            "UTF-16-LE" => ("UTF-16 LE", Encoding.Unicode.CodePage, true),
+            "UTF-16-BE" => ("UTF-16 BE", Encoding.BigEndianUnicode.CodePage, true),
+            _ => (document.EncodingName, document.CodePage, document.HasBom),
+        };
 
-    [RelayCommand]
-    private async Task ReplaceAllAsync()
-    {
-        if (_isClosing || !CanReplace || _editor is null)
+        if (string.Equals(document.EncodingName, target.Name, StringComparison.Ordinal) &&
+            document.CodePage == target.CodePage &&
+            document.HasBom == target.HasBom)
         {
             return;
         }
 
-        await _editor.ReplaceAllAsync(ReplaceText);
+        document.EncodingName = target.Name;
+        document.CodePage = target.CodePage;
+        document.HasBom = target.HasBom;
+        document.IsDirty = true;
+        document.Revision++;
+        UpdateStatus();
+        ScheduleDraftSave();
+        ScheduleAutoSave();
+        var display = target.HasBom && target.Name == "UTF-8" ? "UTF-8 (BOM)" : target.Name;
+        StatusText = $"編碼已設為 {display}";
     }
 
-    private void CancelPendingSearch()
+    public async Task AutoSaveOnDeactivatedAsync()
     {
-        var previous = _searchCancellation;
-        _searchCancellation = null;
+        if (!AutoSaveEnabled || _isClosing || _isLoadingDocument)
+        {
+            return;
+        }
+
+        var document = ActiveDocument;
+        if (document is null)
+        {
+            return;
+        }
+
+        await TryAutoSaveDocumentAsync(document);
+    }
+
+    private void ScheduleAutoSave()
+    {
+        if (!AutoSaveEnabled || _isClosing)
+        {
+            return;
+        }
+
+        var document = ActiveDocument;
+        if (document is null || string.IsNullOrWhiteSpace(document.FilePath) || document.IsExternalChange || document.IsMissing)
+        {
+            return;
+        }
+
+        var previous = _autoSaveCancellation;
+        _autoSaveCancellation = new CancellationTokenSource();
         previous?.Cancel();
         previous?.Dispose();
+        var token = _autoSaveCancellation.Token;
+        _ = RunAutoSaveDebouncedAsync(document, token);
     }
 
-    private void ScheduleSearch(bool jumpToMatch)
-    {
-        CancelPendingSearch();
-
-        if (string.IsNullOrEmpty(SearchQuery))
-        {
-            _ = ApplySearchAsync(jumpToMatch: false);
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        _searchCancellation = cancellation;
-        _ = RunSearchDebouncedAsync(jumpToMatch, cancellation.Token);
-    }
-
-    private async Task RunSearchDebouncedAsync(bool jumpToMatch, CancellationToken cancellationToken)
+    private async Task RunAutoSaveDebouncedAsync(DocumentViewModel document, CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Delay(80, cancellationToken);
+            await Task.Delay(1500, cancellationToken);
         }
         catch (TaskCanceledException)
         {
             return;
         }
 
-        if (cancellationToken.IsCancellationRequested || !IsSearchOpen)
+        if (cancellationToken.IsCancellationRequested || _isClosing || !AutoSaveEnabled)
         {
             return;
         }
 
-        await ApplySearchAsync(jumpToMatch);
+        await TryAutoSaveDocumentAsync(document);
     }
 
-    private async Task ApplySearchAsync(bool jumpToMatch)
+    private async Task TryAutoSaveDocumentAsync(DocumentViewModel document)
     {
-        var options = new SearchOptions(
-            SearchQuery,
-            SearchCaseSensitive,
-            SearchWholeWord,
-            SearchUseRegex);
-
-        if (string.IsNullOrEmpty(options.Query))
+        if (_disposed ||
+            _isClosing ||
+            _isLoadingDocument ||
+            !AutoSaveEnabled ||
+            string.IsNullOrWhiteSpace(document.FilePath) ||
+            document.IsExternalChange ||
+            document.IsMissing)
         {
-            SearchCurrentIndex = 0;
-            SearchTotalCount = 0;
-            IsSearchRegexValid = true;
-
-            if (_editor is not null)
-            {
-                await _editor.ClearSearchAsync();
-            }
-
-            if (_preview is not null)
-            {
-                await _preview.ClearSearchAsync();
-            }
-
             return;
         }
 
-        if (ViewMode != EditorViewMode.Preview && _editor is not null)
+        if (ReferenceEquals(document, ActiveDocument) && _activeDocumentTextStale)
         {
-            await _editor.SearchAsync(options, ReplaceText, jumpToMatch);
+            await FlushEditorAsync();
         }
 
-        if (ViewMode != EditorViewMode.Edit && _preview is not null)
+        if (!document.IsDirty)
         {
-            await _preview.SearchAsync(options, jumpToFirst: ViewMode == EditorViewMode.Preview && jumpToMatch);
+            return;
         }
-    }
 
-    private async Task<string> TryGetSelectedTextAsync()
-    {
+        var fullPath = Path.GetFullPath(document.FilePath);
+
         try
         {
-            var raw = ViewMode == EditorViewMode.Preview
-                ? (_preview is not null ? await _preview.GetSelectedTextAsync() : string.Empty)
-                : (_editor is not null ? await _editor.GetSelectedTextAsync() : string.Empty);
-            return SearchStatusFormatter.NormalizeInitialQuery(raw);
+            if (!string.IsNullOrEmpty(document.LastKnownHash) && await _fileService.ExistsAsync(fullPath))
+            {
+                var currentStamp = await _fileService.ComputeStampAsync(fullPath);
+                if (!string.Equals(currentStamp.Hash, document.LastKnownHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    document.IsExternalChange = true;
+                    document.ExternalChangeMessage = $"「{document.Title}」已在外部修改，已暫停自動儲存以避免覆蓋。";
+                    UpdateBanner();
+                    return;
+                }
+            }
+
+            _watcherSuppression[fullPath] = DateTimeOffset.UtcNow.AddSeconds(3);
+            var stamp = await _fileService.SaveAsync(
+                fullPath,
+                document.Text,
+                document.EncodingName,
+                document.CodePage,
+                document.HasBom,
+                document.LineEnding);
+
+            document.LastKnownHash = stamp.Hash;
+            document.LastWriteTimeUtc = stamp.LastWriteTimeUtc;
+            document.MarkSaved();
+            UpdateStatus();
+            ScheduleDraftSave();
+            StatusText = $"已自動儲存：{document.Title}";
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "讀取選取文字失敗。");
-            return string.Empty;
+            _logger.LogWarning(ex, "自動儲存失敗：{Path}", fullPath);
         }
     }
 
-    private void OnEditorSearchResultChanged(object? sender, SearchResultSummary summary)
+    private void ScheduleOutlineUpdate(DocumentViewModel? document, bool immediate = false)
     {
-        if (ViewMode == EditorViewMode.Preview)
+        var previous = _outlineCancellation;
+        _outlineCancellation = null;
+        previous?.Cancel();
+        previous?.Dispose();
+
+        if (!IsOutlineOpen)
         {
             return;
         }
 
-        ApplySearchResultSummary(summary);
+        if (document is null)
+        {
+            OutlineItems.Clear();
+            HasOutlineItems = false;
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _outlineCancellation = cancellation;
+        _ = UpdateOutlineAsync(document, immediate, cancellation.Token);
     }
 
-    private void OnPreviewSearchResultChanged(object? sender, SearchResultSummary summary)
+    private async Task UpdateOutlineAsync(
+        DocumentViewModel document,
+        bool immediate,
+        CancellationToken cancellationToken)
     {
-        if (ViewMode != EditorViewMode.Preview)
+        if (!immediate)
+        {
+            try
+            {
+                await Task.Delay(250, cancellationToken);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+        }
+
+        if (cancellationToken.IsCancellationRequested || !ReferenceEquals(document, ActiveDocument))
         {
             return;
         }
 
-        ApplySearchResultSummary(summary);
+        var text = document.Text;
+        IReadOnlyList<OutlineItem> extracted;
+        try
+        {
+            extracted = await Task.Run(() => _outlineExtractor.Extract(text), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "擷取文件大綱失敗。");
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested || !ReferenceEquals(document, ActiveDocument))
+        {
+            return;
+        }
+
+        OutlineItems.Clear();
+        foreach (var item in extracted)
+        {
+            OutlineItems.Add(new OutlineItemViewModel(item));
+        }
+
+        HasOutlineItems = OutlineItems.Count > 0;
     }
 
-    private void ApplySearchResultSummary(SearchResultSummary summary)
+    private static int CountLines(string text)
     {
-        if (!IsSearchOpen)
+        if (string.IsNullOrEmpty(text))
         {
-            return;
+            return 1;
         }
 
-        var document = ActiveDocument;
-        if (document is not null &&
-            !string.IsNullOrEmpty(summary.DocumentId) &&
-            !string.Equals(document.Id, summary.DocumentId, StringComparison.Ordinal))
+        var count = 1;
+        foreach (var ch in text)
         {
-            return;
+            if (ch == '\n')
+            {
+                count++;
+            }
         }
 
-        SearchCurrentIndex = summary.CurrentIndex;
-        SearchTotalCount = summary.TotalCount;
-        IsSearchRegexValid = summary.IsValidRegex;
+        return count;
+    }
+
+    private void OnDocumentsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Move && !_isRestoringSession)
+        {
+            ScheduleDraftSave();
+        }
     }
 
     [RelayCommand]
@@ -1834,7 +1602,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task TranslateDocumentAsync()
     {
-        if (IsTranslating || _isClosing || _editor is null)
+        if (_isClosing || _editor is null)
         {
             return;
         }
@@ -1845,152 +1613,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var settings = _settings.Settings.Translation;
-
-        try
-        {
-            if (!await _documentTranslation.IsConfiguredAsync(settings))
+        await _translationCoordinator.TranslateAsync(
+            document,
+            FlushEditorAsync,
+            translating => IsTranslating = translating,
+            SetBusy,
+            status => StatusText = status,
+            ShowError,
+            () => PreferencesRequested?.Invoke(this, EventArgs.Empty),
+            async translated =>
             {
-                ShowError("無法翻譯", "請先在「偏好設定 → 翻譯」設定端點、模型與 API Key。");
-                PreferencesRequested?.Invoke(this, EventArgs.Empty);
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowError("無法翻譯", ex.Message);
-            return;
-        }
-
-        await FlushEditorAsync();
-
-        if (string.IsNullOrWhiteSpace(document.Text))
-        {
-            StatusText = "目前文件沒有可翻譯的內容";
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        _translationCancellation?.Cancel();
-        _translationCancellation?.Dispose();
-        _translationCancellation = cancellation;
-
-        IsTranslating = true;
-        SetBusy(true, "正在準備翻譯...");
-
-        try
-        {
-            var progress = new Progress<TranslationProgress>(value =>
-            {
-                _dispatcher.TryEnqueue(() =>
-                {
-                    if (!ReferenceEquals(_translationCancellation, cancellation))
-                    {
-                        return;
-                    }
-
-                    BusyText = $"正在翻譯...（{value.CompletedSegments}/{value.TotalSegments} 段）";
-                });
+                Documents.Add(translated);
+                await SelectDocumentAsync(translated);
             });
-
-            var result = await _documentTranslation.TranslateMarkdownAsync(
-                document.Text,
-                settings,
-                progress,
-                cancellationToken: cancellation.Token);
-
-            if (result.UnitCount == 0)
-            {
-                StatusText = "文件中沒有可翻譯的文字";
-                return;
-            }
-
-            var title = BuildTranslatedTitle(document.Title, settings.TargetLanguage);
-            var translated = new DocumentViewModel(title)
-            {
-                Text = result.Text,
-            };
-            translated.RefreshDirtyState();
-
-            Documents.Add(translated);
-            await SelectDocumentAsync(translated);
-            StatusText = $"已建立譯文：{title}";
-        }
-        catch (OperationCanceledException)
-        {
-            StatusText = "已取消翻譯";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "整篇翻譯失敗。");
-            ShowError("翻譯失敗", ex.Message);
-        }
-        finally
-        {
-            if (ReferenceEquals(_translationCancellation, cancellation))
-            {
-                _translationCancellation = null;
-            }
-
-            cancellation.Dispose();
-            IsTranslating = false;
-            SetBusy(false, string.Empty);
-        }
     }
 
     [RelayCommand]
     private void CancelTranslation()
     {
-        _translationCancellation?.Cancel();
+        _translationCoordinator.Cancel();
     }
 
-    public async Task<string?> TestTranslationSettingsAsync(
+    public Task<string?> TestTranslationSettingsAsync(
         string endpoint,
         string model,
         string sourceLanguage,
         string targetLanguage,
         string? apiKey)
     {
-        var settings = new TranslationSettings
-        {
-            Endpoint = endpoint,
-            Model = model,
-            SourceLanguage = sourceLanguage,
-            TargetLanguage = targetLanguage,
-        };
-
-        try
-        {
-            if (!await _documentTranslation.IsConfiguredAsync(settings, apiKey))
-            {
-                return "請先設定端點、模型與 API Key。";
-            }
-
-            var result = await _documentTranslation.TranslateMarkdownAsync(
-                "Hello, world.",
-                settings,
-                apiKeyOverride: apiKey);
-
-            return result.UnitCount == 0 ? "翻譯服務沒有處理任何內容。" : null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "翻譯設定測試失敗。");
-            return ex.Message;
-        }
-    }
-
-    private static string BuildTranslatedTitle(string title, string targetLanguage)
-    {
-        var targetName = TranslationLanguageCatalog.GetDisplayName(targetLanguage);
-        var extension = Path.GetExtension(title);
-        var baseName = Path.GetFileNameWithoutExtension(title);
-        if (string.IsNullOrWhiteSpace(baseName))
-        {
-            baseName = title;
-        }
-
-        return $"{baseName}（{targetName}）{extension}";
+        return _translationCoordinator.TestSettingsAsync(
+            endpoint,
+            model,
+            sourceLanguage,
+            targetLanguage,
+            apiKey);
     }
 
     [RelayCommand]
@@ -2258,10 +1914,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 document.Id);
         }
 
-        if (IsSearchOpen)
-        {
-            await ApplySearchAsync(jumpToMatch: false);
-        }
+        await Search.ReapplyIfOpenAsync(jumpToMatch: false);
     }
 
     private async Task PruneRecentFilesAsync()
@@ -2337,7 +1990,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            await Task.Delay(300, cancellationToken);
+            await Task.Delay(GetPreviewDebounceMilliseconds(document.Text.Length), cancellationToken);
         }
         catch (TaskCanceledException)
         {
@@ -2350,6 +2003,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         await RenderPreviewNowAsync(document);
+    }
+
+    private static int GetPreviewDebounceMilliseconds(int textLength)
+    {
+        if (textLength >= 200_000)
+        {
+            return 700;
+        }
+
+        if (textLength >= 50_000)
+        {
+            return 450;
+        }
+
+        return 300;
     }
 
     private async Task<bool> RenderPreviewNowAsync(
@@ -2388,7 +2056,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             await _preview.RenderAsync(
                 html,
-                themeOverride ?? _currentTheme,
+                themeOverride ?? _themeController.CurrentWebTheme,
                 Guid.NewGuid().ToString("N"),
                 document.Id,
                 document.PreviewScrollLine,
@@ -2433,33 +2101,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase));
     }
 
-    private async Task ApplyThemeAsync(string displayMode, string themeColor, bool save)
+    private void OnThemeControllerThemeChanged(object? sender, AppThemeDefinition theme)
     {
-        _activeDisplayMode = displayMode;
-        _activeThemeColor = themeColor;
+        ThemeChanged?.Invoke(this, theme);
+    }
 
-        var resolved = AppThemeCatalog.Resolve(
-            displayMode,
-            themeColor,
-            IsSystemDark());
-
-        _currentTheme = resolved.WebTheme;
-        ThemeChanged?.Invoke(this, resolved);
-
-        if (_editor is not null)
+    private void OnExportBannerChanged(object? sender, ExportBannerState state)
+    {
+        ExportSuccessMessage = state.Message;
+        IsExportSuccessVisible = state.IsVisible;
+        if (state.IsVisible && !string.IsNullOrEmpty(state.Message))
         {
-            await _editor.SetThemeAsync(resolved.WebTheme);
+            StatusText = state.Message;
         }
+    }
 
-        if (_preview is not null)
-        {
-            await _preview.SetThemeAsync(resolved.WebTheme);
-        }
-
-        if (save)
-        {
-            await _settings.SaveAsync();
-        }
+    private void OnSearchFocusRequested(object? sender, bool focusReplace)
+    {
+        SearchFocusRequested?.Invoke(this, focusReplace);
     }
 
     partial void OnActiveDocumentChanged(DocumentViewModel? oldValue, DocumentViewModel? newValue)
@@ -2479,6 +2138,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         UpdateStatus();
         UpdateBanner();
+        ScheduleOutlineUpdate(newValue, immediate: true);
         RecentMenuStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -2557,6 +2217,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             ScheduleDraftSave();
+            ScheduleAutoSave();
             return;
         }
 
@@ -2572,7 +2233,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         document.RefreshDirtyState();
 
         SchedulePreviewRender();
+        ScheduleOutlineUpdate(document);
         ScheduleDraftSave();
+        ScheduleAutoSave();
     }
 
     private void OnEditorSelectionChanged(object? sender, EditorSelectionChangedEventArgs e)
@@ -2583,6 +2246,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _currentCursorLine = Math.Max(1, e.Line);
         CursorText = e.SelectionLength > 0
             ? $"行 {e.Line}，欄 {e.Column}（已選 {e.SelectionLength} 字元）"
             : $"行 {e.Line}，欄 {e.Column}";
@@ -2636,6 +2300,41 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         document.PreviewScrollLine = e.Line;
         document.PreviewScrollPercent = e.Percent;
+
+        if (_isLoadingDocument ||
+            ViewMode != EditorViewMode.Split ||
+            !_settings.Settings.SyncScrolling ||
+            _editor is null)
+        {
+            return;
+        }
+
+        if (Math.Abs(e.Percent - _lastSyncedScrollPercent) < 0.0005 &&
+            Math.Abs(e.Line - _lastSyncedScrollLine) < 0.05)
+        {
+            return;
+        }
+
+        _lastSyncedScrollPercent = e.Percent;
+        _lastSyncedScrollLine = e.Line;
+        document.ScrollLine = e.Line;
+        document.ScrollPercent = e.Percent;
+        _ = SyncEditorScrollAsync(document.Id, e.Line, e.Percent);
+    }
+
+    private async Task SyncEditorScrollAsync(string documentId, double line, double percent)
+    {
+        try
+        {
+            if (_editor is not null)
+            {
+                await _editor.SyncScrollAsync(documentId, line, percent);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "同步編輯器捲動失敗。");
+        }
     }
 
     private async Task SyncPreviewScrollAsync(double percent, double line, string documentId)
@@ -2655,7 +2354,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnShortcutRequested(object? sender, string name)
     {
-        if (_isClosing || _isExportingPdf || _isExportingHtml)
+        if (_isClosing || _exportCoordinator.IsExporting)
         {
             return;
         }
@@ -2708,19 +2407,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _ = SelectAdjacentDocumentAsync(-1);
                 break;
             case "find":
-                _ = OpenFindAsync();
+                _ = Search.OpenFindAsync();
                 break;
             case "replace":
-                _ = OpenReplaceAsync();
+                _ = Search.OpenReplaceAsync();
                 break;
             case "findNext":
-                _ = FindNextAsync();
+                _ = Search.FindNextAsync();
                 break;
             case "findPrevious":
-                _ = FindPreviousAsync();
+                _ = Search.FindPreviousAsync();
                 break;
             case "closeSearch":
-                _ = CloseSearchAsync();
+                _ = Search.CloseAsync();
+                break;
+            case "goToLine":
+                _ = GoToLineAsync();
+                break;
+            case "toggleOutline":
+                _ = ToggleOutlineAsync();
                 break;
         }
     }
@@ -3034,46 +2739,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         BusyText = text;
     }
 
-    private void ShowExportSuccess(string format, string path)
-    {
-        _lastExportPath = path;
-        ExportSuccessMessage = $"已匯出 {format}：{Path.GetFileName(path)}";
-        StatusText = ExportSuccessMessage;
-        IsExportSuccessVisible = true;
-        ScheduleExportBannerAutoHide();
-    }
-
-    private void ScheduleExportBannerAutoHide()
-    {
-        var previous = _exportBannerCancellation;
-        _exportBannerCancellation = new CancellationTokenSource();
-        previous?.Cancel();
-        previous?.Dispose();
-        _ = HideExportBannerAsync(_exportBannerCancellation.Token);
-    }
-
-    private async Task HideExportBannerAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Task.Delay(ExportBannerAutoHideMilliseconds, cancellationToken).ConfigureAwait(false);
-            _dispatcher.TryEnqueue(() =>
-            {
-                if (!cancellationToken.IsCancellationRequested)
-                {
-                    IsExportSuccessVisible = false;
-                }
-            });
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
-
     private void ShowError(string title, string message)
     {
         _logger.LogError("{Title}: {Message}", title, message);
-        IsExportSuccessVisible = false;
+        _exportCoordinator.HideBanner();
         ErrorMessage = $"{title}：{message}";
         IsErrorVisible = true;
     }
@@ -3637,21 +3306,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _disposed = true;
         _fileWatcher.FileChanged -= OnFileChanged;
+        _themeController.ThemeChanged -= OnThemeControllerThemeChanged;
+        _exportCoordinator.BannerChanged -= OnExportBannerChanged;
+        Search.FocusRequested -= OnSearchFocusRequested;
+        Documents.CollectionChanged -= OnDocumentsCollectionChanged;
+        Search.Dispose();
+        _exportCoordinator.Dispose();
+        _translationCoordinator.Dispose();
         _fileWatcher.Dispose();
         _previewCancellation?.Cancel();
         _previewCancellation?.Dispose();
         _draftSaveCancellation?.Cancel();
         _draftSaveCancellation?.Dispose();
+        _autoSaveCancellation?.Cancel();
+        _autoSaveCancellation?.Dispose();
+        _outlineCancellation?.Cancel();
+        _outlineCancellation?.Dispose();
         _statsCancellation?.Cancel();
         _statsCancellation?.Dispose();
         _fontSizeSaveCancellation?.Cancel();
         _fontSizeSaveCancellation?.Dispose();
-        _translationCancellation?.Cancel();
-        _translationCancellation?.Dispose();
-        _searchCancellation?.Cancel();
-        _searchCancellation?.Dispose();
-        _exportBannerCancellation?.Cancel();
-        _exportBannerCancellation?.Dispose();
         _documentSwitchLock.Dispose();
     }
 
