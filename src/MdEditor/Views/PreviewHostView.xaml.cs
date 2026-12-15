@@ -274,6 +274,17 @@ public sealed partial class PreviewHostView : UserControl, IPreviewHost
         return Task.CompletedTask;
     }
 
+    public IDisposable BeginHiddenExportSession()
+    {
+        var previousVisibility = Visibility;
+        if (previousVisibility != Visibility.Visible)
+        {
+            Visibility = Visibility.Visible;
+        }
+
+        return new HiddenExportSession(this, previousVisibility);
+    }
+
     public void Close()
     {
         _pendingExportHtml?.Completion.TrySetCanceled();
@@ -284,16 +295,23 @@ public sealed partial class PreviewHostView : UserControl, IPreviewHost
         }
     }
 
-    public async Task PrintToPdfAsync(string outputPath)
+    public async Task PrintToPdfAsync(string outputPath, string title)
     {
         await InitializeAsync();
         await PrepareForPrintAsync();
 
         var core = WebView.CoreWebView2;
         WebView.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255);
+        var pdfTitle = string.IsNullOrWhiteSpace(title)
+            ? Path.GetFileNameWithoutExtension(outputPath)
+            : title;
+        var titleUpdated = false;
 
         try
         {
+            await core.ExecuteScriptAsync($"document.title = {JsonSerializer.Serialize(pdfTitle)};");
+            titleUpdated = true;
+
             var settings = core.Environment.CreatePrintSettings();
             settings.PageWidth = 8.27;
             settings.PageHeight = 11.69;
@@ -313,6 +331,11 @@ public sealed partial class PreviewHostView : UserControl, IPreviewHost
         }
         finally
         {
+            if (titleUpdated)
+            {
+                await core.ExecuteScriptAsync($"document.title = {JsonSerializer.Serialize("預覽")};");
+            }
+
             SetBackground(_theme);
         }
     }
@@ -694,6 +717,22 @@ public sealed partial class PreviewHostView : UserControl, IPreviewHost
         string? Selection,
         string? Link,
         string? Image);
+
+    private sealed class HiddenExportSession(PreviewHostView owner, Visibility previousVisibility) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            owner.Visibility = previousVisibility;
+        }
+    }
 
     private void Post(object message)
     {

@@ -901,6 +901,25 @@
             </StackPanel>
         </Border>
 
+        <Canvas
+            Grid.Row="4"
+            Width="0"
+            Height="0"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            IsHitTestVisible="False"
+            Opacity="0">
+            <views:PreviewHostView
+                x:Name="ExportPreviewHost"
+                Canvas.Left="0"
+                Canvas.Top="0"
+                Width="1024"
+                Height="1400"
+                IsHitTestVisible="False"
+                IsTabStop="False"
+                Visibility="Collapsed" />
+        </Canvas>
+
         <Grid
             Grid.Row="4"
             Margin="8,0,8,0"

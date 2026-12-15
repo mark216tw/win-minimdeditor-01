@@ -58,6 +58,7 @@ public sealed class AutomationExportRunner(
             var document = await fileService.LoadAsync(inputPath);
             var html = markdownRenderer.Render(document.Text, documentDirectory);
             var title = Path.GetFileNameWithoutExtension(inputPath);
+            var pdfTitle = Path.GetFileNameWithoutExtension(outputPath);
 
             logger.LogInformation(
                 "開始自動化匯出：{Format}，輸入 {Input}，輸出 {Output}",
@@ -69,6 +70,7 @@ public sealed class AutomationExportRunner(
                 request.Format,
                 html,
                 title,
+                pdfTitle,
                 documentDirectory,
                 fontSize,
                 tempPath);
@@ -112,6 +114,7 @@ public sealed class AutomationExportRunner(
         AutomationExportFormat format,
         string html,
         string title,
+        string pdfTitle,
         string? documentDirectory,
         double fontSize,
         string outputPath)
@@ -169,7 +172,7 @@ public sealed class AutomationExportRunner(
             }
             else
             {
-                await preview.PrintToPdfAsync(outputPath);
+                await preview.PrintToPdfAsync(outputPath, pdfTitle);
             }
         }
         finally

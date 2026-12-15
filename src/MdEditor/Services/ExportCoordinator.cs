@@ -11,6 +11,7 @@ public sealed class ExportCoordinator : IDisposable
     private const int ExportBannerAutoHideMilliseconds = 6000;
     private const string NeutralExportTheme = "light";
 
+    private readonly IMarkdownRenderer _markdownRenderer;
     private readonly IDocxExportService _docxExport;
     private readonly IHtmlExportService _htmlExport;
     private readonly IDialogService _dialogs;
@@ -23,11 +24,13 @@ public sealed class ExportCoordinator : IDisposable
     private bool _disposed;
 
     public ExportCoordinator(
+        IMarkdownRenderer markdownRenderer,
         IDocxExportService docxExport,
         IHtmlExportService htmlExport,
         IDialogService dialogs,
         IUiDispatcher dispatcher)
     {
+        _markdownRenderer = markdownRenderer;
         _docxExport = docxExport;
         _htmlExport = htmlExport;
         _dialogs = dialogs;
@@ -40,13 +43,9 @@ public sealed class ExportCoordinator : IDisposable
 
     public async Task ExportPdfAsync(
         DocumentViewModel document,
-        IPreviewHost preview,
+        IPreviewHost exportPreview,
         Func<Task> flushEditorAsync,
-        Action cancelPendingPreview,
-        Func<EditorViewMode> getViewMode,
-        Action<EditorViewMode> setViewMode,
-        Func<DocumentViewModel, bool, string?, Task<bool>> renderPreviewNowAsync,
-        Func<string> getCurrentWebTheme,
+        Func<double> getFontSize,
         Action<bool, string> setBusy,
         Action<string, string> showError)
     {
@@ -59,10 +58,6 @@ public sealed class ExportCoordinator : IDisposable
         HideBanner();
         setBusy(true, "正在匯出 PDF...");
 
-        var previousViewMode = getViewMode();
-        var switchedViewMode = false;
-        var themeOverridden = false;
-
         try
         {
             await flushEditorAsync();
@@ -74,23 +69,23 @@ public sealed class ExportCoordinator : IDisposable
                 return;
             }
 
-            if (getViewMode() == EditorViewMode.Edit)
+            var text = document.Text;
+            var directory = string.IsNullOrEmpty(document.FileDirectory) ? null : document.FileDirectory;
+            var html = await Task.Run(() => _markdownRenderer.Render(text, directory));
+
+            using (exportPreview.BeginHiddenExportSession())
             {
-                setViewMode(EditorViewMode.Preview);
-                switchedViewMode = true;
+                await exportPreview.SetDocumentFolderAsync(directory);
+                await exportPreview.SetFontSizeAsync(getFontSize());
+                await exportPreview.InitializeAsync();
+                await exportPreview.RenderAsync(
+                    html,
+                    NeutralExportTheme,
+                    Guid.NewGuid().ToString("N"),
+                    $"export-{document.Id}");
+                await exportPreview.PrintToPdfAsync(path, Path.GetFileNameWithoutExtension(path));
             }
 
-            await preview.InitializeAsync();
-            cancelPendingPreview();
-
-            themeOverridden = true;
-            var rendered = await renderPreviewNowAsync(document, true, NeutralExportTheme);
-            if (!rendered)
-            {
-                throw new InvalidOperationException("預覽尚未就緒，無法匯出 PDF。");
-            }
-
-            await preview.PrintToPdfAsync(path);
             ShowSuccess("PDF", path);
         }
         catch (Exception ex)
@@ -99,22 +94,6 @@ public sealed class ExportCoordinator : IDisposable
         }
         finally
         {
-            if (themeOverridden)
-            {
-                try
-                {
-                    await preview.SetThemeAsync(getCurrentWebTheme());
-                }
-                catch (Exception)
-                {
-                }
-            }
-
-            if (switchedViewMode)
-            {
-                setViewMode(previousViewMode);
-            }
-
             _isExportingPdf = false;
             setBusy(false, string.Empty);
         }
@@ -158,11 +137,9 @@ public sealed class ExportCoordinator : IDisposable
 
     public async Task ExportHtmlAsync(
         DocumentViewModel document,
-        IPreviewHost preview,
+        IPreviewHost exportPreview,
         Func<Task> flushEditorAsync,
-        Action cancelPendingPreview,
-        Func<DocumentViewModel, bool, string?, Task<bool>> renderPreviewNowAsync,
-        Func<string> getCurrentWebTheme,
+        Func<double> getFontSize,
         Action<bool, string> setBusy,
         Action<string, string> showError)
     {
@@ -174,12 +151,10 @@ public sealed class ExportCoordinator : IDisposable
         _isExportingHtml = true;
         HideBanner();
         setBusy(true, "正在匯出 HTML...");
-        var themeOverridden = false;
 
         try
         {
             await flushEditorAsync();
-            cancelPendingPreview();
 
             var suggestedName = Path.GetFileNameWithoutExtension(document.Title);
             var path = await _dialogs.PickSaveFileAsync(suggestedName, "HTML 檔案", ".html");
@@ -188,15 +163,23 @@ public sealed class ExportCoordinator : IDisposable
                 return;
             }
 
-            themeOverridden = true;
-            var rendered = await renderPreviewNowAsync(document, true, NeutralExportTheme);
-            if (!rendered)
-            {
-                throw new InvalidOperationException("預覽尚未就緒，無法匯出 HTML。");
-            }
-
-            var contentHtml = await preview.GetRenderedHtmlAsync();
+            var text = document.Text;
             var directory = string.IsNullOrEmpty(document.FileDirectory) ? null : document.FileDirectory;
+            var html = await Task.Run(() => _markdownRenderer.Render(text, directory));
+
+            string contentHtml;
+            using (exportPreview.BeginHiddenExportSession())
+            {
+                await exportPreview.SetDocumentFolderAsync(directory);
+                await exportPreview.SetFontSizeAsync(getFontSize());
+                await exportPreview.InitializeAsync();
+                await exportPreview.RenderAsync(
+                    html,
+                    NeutralExportTheme,
+                    Guid.NewGuid().ToString("N"),
+                    $"export-{document.Id}");
+                contentHtml = await exportPreview.GetRenderedHtmlAsync();
+            }
 
             await _htmlExport.ExportAsync(
                 contentHtml,
@@ -212,17 +195,6 @@ public sealed class ExportCoordinator : IDisposable
         }
         finally
         {
-            if (themeOverridden)
-            {
-                try
-                {
-                    await preview.SetThemeAsync(getCurrentWebTheme());
-                }
-                catch (Exception)
-                {
-                }
-            }
-
             _isExportingHtml = false;
             setBusy(false, string.Empty);
         }

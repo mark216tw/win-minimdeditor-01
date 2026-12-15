@@ -96,6 +96,7 @@ public sealed partial class MainWindow : Window
             ViewModel.Dispose();
             EditorHost.Close();
             PreviewHost.Close();
+            ExportPreviewHost.Close();
         };
 
         AddPreferencesAccelerator();
@@ -116,7 +117,7 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            await ViewModel.InitializeAsync(EditorHost, PreviewHost, filePath);
+            await ViewModel.InitializeAsync(EditorHost, PreviewHost, ExportPreviewHost, filePath);
 
             _editorSplitRatio = ViewModel.GetSavedSplitRatio();
             ApplyViewMode();

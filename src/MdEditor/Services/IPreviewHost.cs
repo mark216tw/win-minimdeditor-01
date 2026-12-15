@@ -50,5 +50,7 @@ public interface IPreviewHost
 
     Task FocusAsync();
 
-    Task PrintToPdfAsync(string outputPath);
+    IDisposable BeginHiddenExportSession();
+
+    Task PrintToPdfAsync(string outputPath, string title);
 }

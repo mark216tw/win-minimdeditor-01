@@ -45,6 +45,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private IEditorHost? _editor;
     private IPreviewHost? _preview;
+    private IPreviewHost? _exportPreview;
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _draftSaveCancellation;
     private CancellationTokenSource? _autoSaveCancellation;
@@ -251,10 +252,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public event EventHandler<bool>? SearchFocusRequested;
 
-    public async Task InitializeAsync(IEditorHost editor, IPreviewHost preview, string? filePath)
+    public async Task InitializeAsync(
+        IEditorHost editor,
+        IPreviewHost preview,
+        IPreviewHost exportPreview,
+        string? filePath)
     {
         _editor = editor;
         _preview = preview;
+        _exportPreview = exportPreview;
         _themeController.AttachHosts(editor, preview);
         Search.Attach(editor, preview, () => ViewMode, () => ActiveDocument?.Id, () => _isClosing);
 
@@ -1036,20 +1042,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task ExportPdfAsync()
     {
         var document = ActiveDocument;
-        if (document is null || _preview is null)
+        if (document is null || _exportPreview is null)
         {
             return;
         }
 
         await _exportCoordinator.ExportPdfAsync(
             document,
-            _preview,
+            _exportPreview,
             FlushEditorAsync,
-            () => _previewCancellation?.Cancel(),
-            () => ViewMode,
-            mode => ViewMode = mode,
-            (doc, force, themeOverride) => RenderPreviewNowAsync(doc, force, themeOverride),
-            () => _themeController.CurrentWebTheme,
+            () => EditorFontSize,
             SetBusy,
             ShowError);
     }
@@ -1074,18 +1076,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task ExportHtmlAsync()
     {
         var document = ActiveDocument;
-        if (document is null || _preview is null)
+        if (document is null || _exportPreview is null)
         {
             return;
         }
 
         await _exportCoordinator.ExportHtmlAsync(
             document,
-            _preview,
+            _exportPreview,
             FlushEditorAsync,
-            () => _previewCancellation?.Cancel(),
-            (doc, force, themeOverride) => RenderPreviewNowAsync(doc, force, themeOverride),
-            () => _themeController.CurrentWebTheme,
+            () => EditorFontSize,
             SetBusy,
             ShowError);
     }
@@ -2022,8 +2022,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> RenderPreviewNowAsync(
         DocumentViewModel? document,
-        bool force = false,
-        string? themeOverride = null)
+        bool force = false)
     {
         if (document is null || _preview is null || (!force && ViewMode == EditorViewMode.Edit))
         {
@@ -2056,7 +2055,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             await _preview.RenderAsync(
                 html,
-                themeOverride ?? _themeController.CurrentWebTheme,
+                _themeController.CurrentWebTheme,
                 Guid.NewGuid().ToString("N"),
                 document.Id,
                 document.PreviewScrollLine,

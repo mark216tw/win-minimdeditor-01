@@ -4,6 +4,46 @@
 
 ---
 
+## 2026-12-15 - v1.6.4
+
+### 目標
+匯出 PDF 時將 PDF 中繼資料的 Title 改為實際匯出的檔案名稱（不含 `.pdf`），不再固定為「預覽」。
+
+### 變更
+- `src/MdEditor/Services/IPreviewHost.cs`、`src/MdEditor/Views/PreviewHostView.xaml.cs`：`PrintToPdfAsync` 新增 `title` 參數，列印前以 `ExecuteScriptAsync` 設定 `document.title`，列印後還原為「預覽」。
+- `src/MdEditor/Services/ExportCoordinator.cs`：PDF 匯出傳入使用者選定路徑的檔名（不含副檔名）。
+- `src/MdEditor/Services/AutomationExportRunner.cs`：PDF 匯出傳入最終輸出路徑的檔名（不含副檔名），避免使用暫存 `.tmp` 檔名。
+- `Directory.Build.props`：版本升級至 `1.6.4`（`FileVersion` 同步為 `1.6.4.0`）。
+
+### 問題與解法
+- WebView2 產生的 PDF 標題取自文件 `document.title`，而預覽頁固定為「預覽」 → 列印前透過指令碼暫時改為匯出檔名。
+- 自動化匯出先輸出到 `.tmp` 暫存檔再搬移，若直接取列印路徑會得到暫存檔名 → 改由呼叫端傳入最終 `outputPath` 的檔名。
+- 未修改 `web/` 前端原始碼，因此不需重新建置 bundle。
+
+### 待辦／已知限制
+- 已用自動化匯出中文檔名 PDF 並檢查 `/Title` 中繼資料確認為輸出檔名（非 `.tmp`）；尚未手動從 GUI 匯出確認。
+
+---
+
+## 2026-12-15 - v1.6.3
+
+### 目標
+修正設定深色或彩色主題後，匯出 PDF（與 HTML）時預覽畫面背景會短暫閃白再變回來的問題。
+
+### 變更
+- `src/MdEditor/MainWindow.xaml`、`MainWindow.xaml.cs`：新增專屬、延遲初始化的隱藏 `PreviewHostView`（`ExportPreviewHost`，置於 `Opacity="0"`、`IsHitTestVisible="False"` 的零尺寸 `Canvas` 內，平時 `Visibility="Collapsed"`），於 `InitializeAsync` 傳入 `MainViewModel`，視窗關閉時一併呼叫 `Close()` 釋放。
+- `src/MdEditor/Services/IPreviewHost.cs`、`src/MdEditor/Views/PreviewHostView.xaml.cs`：新增 `BeginHiddenExportSession()`，於匯出期間暫時切換隱藏宿主為 `Visible` 並在結束時還原，避免 Chromium 因 `Collapsed` 節流 `requestAnimationFrame`。
+- `src/MdEditor/Services/ExportCoordinator.cs`、`src/MdEditor/ViewModels/MainViewModel.cs`：`ExportCoordinator` 改注入 `IMarkdownRenderer`，PDF 與 HTML 匯出改於 `ExportPreviewHost` 以固定 `light` 主題渲染與列印，不再更動即時預覽 `PreviewHost` 的主題、背景色、檢視模式或搜尋標記；移除 `RenderPreviewNowAsync` 不再使用的 `themeOverride` 參數。
+- `Directory.Build.props`：版本升級至 `1.6.3`（`FileVersion` 同步為 `1.6.3.0`）。
+
+### 問題與解法
+- 匯出 PDF／HTML 須維持中性白底文件樣式（含白底 A4 邊界、淺色語法高亮與淺色 Mermaid SVG），原本直接切換即時 `PreviewHost` 主題再還原會造成畫面閃白，且純編輯模式還會短暫跳切到預覽畫面 → 改由專屬隱藏宿主獨立渲染與列印，即時預覽全程不受影響。
+
+### 待辦／已知限制
+- 尚未於實機視覺確認各主題色在並排／預覽／編輯模式下的 PDF 與 HTML 匯出無閃爍。
+
+---
+
 ## 2026-12-15 - v1.6.2
 
 ### 目標
