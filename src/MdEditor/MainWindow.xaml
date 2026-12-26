@@ -1049,7 +1049,8 @@
             IsOpen="{x:Bind ViewModel.IsExportSuccessVisible, Mode=OneWay}"
             Message="{x:Bind ViewModel.ExportSuccessMessage, Mode=OneWay}"
             Severity="Success"
-            Title="匯出完成">
+            Title="匯出完成"
+            Visibility="{x:Bind ViewModel.IsExportSuccessVisible, Mode=OneWay}">
             <InfoBar.Content>
                 <StackPanel
                     Padding="0,4,0,0"
@@ -1076,7 +1077,8 @@
             IsOpen="{x:Bind ViewModel.IsExternalChangeVisible, Mode=OneWay}"
             Message="{x:Bind ViewModel.ExternalChangeMessage, Mode=OneWay}"
             Severity="Warning"
-            Title="檔案已在外部變更">
+            Title="檔案已在外部變更"
+            Visibility="{x:Bind ViewModel.IsExternalChangeVisible, Mode=OneWay}">
             <InfoBar.ActionButton>
                 <Button
                     x:Name="ExternalChangeActionButton"
@@ -1095,7 +1097,8 @@
             IsOpen="{x:Bind ViewModel.IsErrorVisible, Mode=OneWay}"
             Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
             Severity="Error"
-            Title="發生錯誤" />
+            Title="發生錯誤"
+            Visibility="{x:Bind ViewModel.IsErrorVisible, Mode=OneWay}" />
 
         <Border
             Grid.Row="8"

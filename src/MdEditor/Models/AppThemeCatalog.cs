@@ -39,7 +39,7 @@ public static class AppThemeCatalog
         "light",
         null,
         Color.FromArgb(255, 255, 255, 255),
-        Color.FromArgb(255, 255, 255, 255));
+        Color.FromArgb(255, 230, 235, 241));
 
     public static readonly AppThemeDefinition DarkTheme = new(
         "Dark",
@@ -49,7 +49,7 @@ public static class AppThemeCatalog
         "dark",
         null,
         Color.FromArgb(255, 30, 30, 30),
-        Color.FromArgb(255, 13, 17, 23));
+        Color.FromArgb(255, 9, 12, 16));
 
     public static readonly AppThemeDefinition SepiaLightTheme = new(
         "SepiaLight",
@@ -59,7 +59,7 @@ public static class AppThemeCatalog
         "sepia-light",
         "ms-appx:///Styles/Themes/SepiaLight.xaml",
         Color.FromArgb(255, 244, 236, 216),
-        Color.FromArgb(255, 244, 236, 216));
+        Color.FromArgb(255, 223, 210, 181));
 
     public static readonly AppThemeDefinition SepiaDarkTheme = new(
         "SepiaDark",
@@ -69,7 +69,7 @@ public static class AppThemeCatalog
         "sepia-dark",
         "ms-appx:///Styles/Themes/SepiaDark.xaml",
         Color.FromArgb(255, 38, 32, 24),
-        Color.FromArgb(255, 38, 32, 24));
+        Color.FromArgb(255, 24, 19, 14));
 
     public static readonly AppThemeDefinition MorningLightTheme = new(
         "MorningLight",
@@ -79,7 +79,7 @@ public static class AppThemeCatalog
         "morning-light",
         "ms-appx:///Styles/Themes/MorningLight.xaml",
         Color.FromArgb(255, 245, 248, 253),
-        Color.FromArgb(255, 245, 248, 253));
+        Color.FromArgb(255, 220, 229, 242));
 
     public static readonly AppThemeDefinition MorningDarkTheme = new(
         "MorningDark",
@@ -89,7 +89,7 @@ public static class AppThemeCatalog
         "morning-dark",
         "ms-appx:///Styles/Themes/MorningDark.xaml",
         Color.FromArgb(255, 22, 30, 43),
-        Color.FromArgb(255, 22, 30, 43));
+        Color.FromArgb(255, 13, 19, 29));
 
     public static readonly AppThemeDefinition LavenderLightTheme = new(
         "LavenderLight",
@@ -99,7 +99,7 @@ public static class AppThemeCatalog
         "lavender-light",
         "ms-appx:///Styles/Themes/LavenderLight.xaml",
         Color.FromArgb(255, 247, 244, 252),
-        Color.FromArgb(255, 247, 244, 252));
+        Color.FromArgb(255, 228, 220, 240));
 
     public static readonly AppThemeDefinition LavenderDarkTheme = new(
         "LavenderDark",
@@ -109,7 +109,7 @@ public static class AppThemeCatalog
         "lavender-dark",
         "ms-appx:///Styles/Themes/LavenderDark.xaml",
         Color.FromArgb(255, 32, 27, 45),
-        Color.FromArgb(255, 32, 27, 45));
+        Color.FromArgb(255, 20, 16, 29));
 
     public static readonly AppThemeDefinition ForestLightTheme = new(
         "ForestLight",
@@ -119,7 +119,7 @@ public static class AppThemeCatalog
         "forest-light",
         "ms-appx:///Styles/Themes/ForestLight.xaml",
         Color.FromArgb(255, 242, 248, 244),
-        Color.FromArgb(255, 242, 248, 244));
+        Color.FromArgb(255, 215, 230, 220));
 
     public static readonly AppThemeDefinition ForestDarkTheme = new(
         "ForestDark",
@@ -129,7 +129,7 @@ public static class AppThemeCatalog
         "forest-dark",
         "ms-appx:///Styles/Themes/ForestDark.xaml",
         Color.FromArgb(255, 27, 42, 33),
-        Color.FromArgb(255, 27, 42, 33));
+        Color.FromArgb(255, 16, 26, 20));
 
     public static readonly AppThemeDefinition NordLightTheme = new(
         "NordLight",
@@ -139,7 +139,7 @@ public static class AppThemeCatalog
         "nord-light",
         "ms-appx:///Styles/Themes/NordLight.xaml",
         Color.FromArgb(255, 236, 239, 244),
-        Color.FromArgb(255, 236, 239, 244));
+        Color.FromArgb(255, 216, 222, 233));
 
     public static readonly AppThemeDefinition NordDarkTheme = new(
         "NordDark",
@@ -149,7 +149,7 @@ public static class AppThemeCatalog
         "nord-dark",
         "ms-appx:///Styles/Themes/NordDark.xaml",
         Color.FromArgb(255, 46, 52, 64),
-        Color.FromArgb(255, 46, 52, 64));
+        Color.FromArgb(255, 32, 36, 45));
 
     public static readonly AppThemeDefinition RoseLightTheme = new(
         "RoseLight",
@@ -159,7 +159,7 @@ public static class AppThemeCatalog
         "rose-light",
         "ms-appx:///Styles/Themes/RoseLight.xaml",
         Color.FromArgb(255, 253, 244, 246),
-        Color.FromArgb(255, 253, 244, 246));
+        Color.FromArgb(255, 238, 220, 226));
 
     public static readonly AppThemeDefinition RoseDarkTheme = new(
         "RoseDark",
@@ -169,7 +169,7 @@ public static class AppThemeCatalog
         "rose-dark",
         "ms-appx:///Styles/Themes/RoseDark.xaml",
         Color.FromArgb(255, 40, 29, 34),
-        Color.FromArgb(255, 40, 29, 34));
+        Color.FromArgb(255, 27, 19, 22));
 
     public static IReadOnlyList<AppThemeDefinition> All { get; } =
     [

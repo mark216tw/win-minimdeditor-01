@@ -4,6 +4,44 @@
 
 ---
 
+## 2026-12-26 - v1.6.6
+
+### 目標
+移除文件區下方與狀態列之間的空白間隔。
+
+### 變更
+- `src/MdEditor/MainWindow.xaml`：`ExportBar`、`ExternalChangeBar`、`ErrorBar` 三個 `InfoBar` 綁定 `Visibility` 至各自的顯示旗標，關閉時完全收合（連同 `Margin="8,0,8,4"` 不再佔位）。
+- `Directory.Build.props`：版本升級至 `1.6.6`（`FileVersion` 同步為 `1.6.6.0`）。
+
+### 問題與解法
+- WinUI 3 的 `InfoBar` 在 `IsOpen="False"` 時僅隱藏內部版面，控制項本身仍保留外層 `Margin`，導致三個關閉中的 `InfoBar` 合計佔據 12 DIP 高度 → 同步綁定 `Visibility` 後即可歸零。
+
+### 待辦／已知限制
+- 待實機確認文件區底端與狀態列頂端已完全貼合，且提示列開啟／關閉正常。
+
+---
+
+## 2026-12-26 - v1.6.5
+
+### 目標
+瀏覽 Markdown 文件時，在文件內外做出明顯色差（文件內較淺、文件外較深），呈現紙張／文件感樣式。
+
+### 變更
+- `src/MdEditor/Assets/Preview/preview.css`：
+  - 為全部 14 組主題（7 款色系 × 淺色／深色）新增 `--canvas-bg`、`--paper-border`、`--paper-shadow` 變數，外層底色較深、內層紙張 `--bg` 較淺；深色 `dark` 主題同步將 `--bg` 調整為 `#161b22`、`--code-bg` `#0d1117`、`--inline-code-bg` `#21262d`、`--quote-bg`／`--table-stripe` `#1c222b`，維持內層區塊對比。
+  - `.markdown-body` 加上 `max-width: 900px`、`min-height: calc(100vh - 56px)`、內距 `40px 48px 56px`、圓角 `8px`、邊框與柔陰影；`body` 上下外距統一為 `28px`（窄視窗 `@media (max-width: 680px)` 上下統一 `12px`，`min-height: calc(100vh - 24px)`）。
+  - `@media print` 歸零紙張外框、陰影、圓角與內距，維持白底 A4 匯出與列印樣式。
+- `src/MdEditor/Models/AppThemeCatalog.cs`：同步更新各主題的 `PreviewBackground` 為對應的 `--canvas-bg`，避免 WebView2 載入或縮放時出現色差閃爍。
+- `Directory.Build.props`：版本升級至 `1.6.5`（`FileVersion` 同步為 `1.6.5.0`）。
+
+### 問題與解法
+- `HtmlExportService` 共用 `preview.css` 並同樣使用 `<main class="markdown-body">`，因此匯出 HTML 也會自動具備一致的文件感樣式，而列印／PDF 透過 `@media print` 維持無邊框白底。
+
+### 待辦／已知限制
+- 待實機確認各主題在全寬與並排窄窗模式下的視覺效果。
+
+---
+
 ## 2026-12-15 - v1.6.4
 
 ### 目標

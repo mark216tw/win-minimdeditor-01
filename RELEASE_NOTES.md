@@ -1,6 +1,15 @@
-# MiniMdEditor v1.6.4
+# MiniMdEditor v1.6.6
 
 Windows 10／11 的輕量原生 Markdown 桌面編輯器（支援 x64 與 ARM64），結合 WinUI 3 外殼、CodeMirror 6 編輯器與離線即時預覽。
+
+## v1.6.6 重點
+
+- **移除文件區與狀態列空白間隔**：通知列關閉時完全收合，不再保留外層間距佔位，讓文件區底端與狀態列緊密貼合。
+
+## v1.6.5 重點
+
+- **紙張／文件感預覽樣式**：全部 14 組主題皆區分外層底色與內層文件底色（內淺外深），並加上圓角、邊框與柔陰影；同步更新 WebView2 預覽背景色以避免載入或縮放閃爍。
+- **匯出樣式一致**：PDF 與列印維持白底無邊框 A4 樣式，HTML 匯出則共用一致的文件感樣式。
 
 ## v1.6.4 重點
 
@@ -139,8 +148,8 @@ Windows 10／11 的輕量原生 Markdown 桌面編輯器（支援 x64 與 ARM64�
 
 | 檔案 | 架構 |
 | --- | --- |
-| `MdEditor-1.6.4-win-x64.zip` | x64（一般 Intel／AMD 電腦） |
-| `MdEditor-1.6.4-win-arm64.zip` | ARM64（Windows on Arm 裝置） |
+| `MdEditor-1.6.6-win-x64.zip` | x64（一般 Intel／AMD 電腦） |
+| `MdEditor-1.6.6-win-arm64.zip` | ARM64（Windows on Arm 裝置） |
 
 本發行版為**非 Self-Contained**（framework-dependent）套件，執行前請先安裝與 App 相同架構的執行環境：
 
